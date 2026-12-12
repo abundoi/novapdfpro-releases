@@ -32,6 +32,11 @@ jobs:
       - name: Run Test Suite & Security Verification
         run: npm test
 
+      - name: Bake Locked Production Build Config
+        run: |
+          printf '{"productionRelease":true,"macCodeSigned":false}\n' > electron/build-config.json
+          cat electron/build-config.json
+
       - name: Build macOS DMG and ZIP Targets
         env:
           CSC_IDENTITY_AUTO_DISCOVERY: false
@@ -41,11 +46,13 @@ jobs:
 
       - name: Prepare Release Artifacts & Checksums
         run: |
+          APP_VERSION=$(node -p "require('./package.json').version")
+          echo "APP_VERSION=${APP_VERSION}" >> "$GITHUB_ENV"
           cd release/macos
-          if [ -f "NovaPDFPro-1.31.0-mac-universal.dmg" ]; then
-            cp "NovaPDFPro-1.31.0-mac-universal.dmg" "NovaPDFPro.dmg"
-          elif [ -f "NovaPDFPro-1.31.0-mac-arm64.dmg" ]; then
-            cp "NovaPDFPro-1.31.0-mac-arm64.dmg" "NovaPDFPro.dmg"
+          if [ -f "NovaPDFPro-${APP_VERSION}-mac-universal.dmg" ]; then
+            cp "NovaPDFPro-${APP_VERSION}-mac-universal.dmg" "NovaPDFPro.dmg"
+          elif [ -f "NovaPDFPro-${APP_VERSION}-mac-arm64.dmg" ]; then
+            cp "NovaPDFPro-${APP_VERSION}-mac-arm64.dmg" "NovaPDFPro.dmg"
           fi
           shasum -a 256 *.dmg *.zip > SHA256SUMS-MACOS.txt
           echo "=== SHA-256 CHECKSUMS ==="
@@ -60,8 +67,14 @@ jobs:
             release/macos/*.zip
             release/macos/SHA256SUMS-MACOS.txt
 
-      - name: Publish DMG Assets to GitHub Release v01.31
+      - name: Publish DMG Assets to GitHub Release
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
-          gh release upload v01.31 release/macos/*.dmg release/macos/*.zip release/macos/SHA256SUMS-MACOS.txt --repo abundoi/novapdfpro-releases --clobber
+          TAG="v${APP_VERSION}"
+          if ! gh release view "${TAG}" --repo abundoi/novapdfpro-releases >/dev/null 2>&1; then
+            gh release create "${TAG}" --repo abundoi/novapdfpro-releases \
+              --title "NovaPDFPro v${APP_VERSION} (Windows x64 & macOS)" \
+              --notes "NovaPDFPro v${APP_VERSION} — Hardened security, SHA-256 verified user-controlled updates, and upgrade-preserving license persistence."
+          fi
+          gh release upload "${TAG}" release/macos/*.dmg release/macos/*.zip release/macos/SHA256SUMS-MACOS.txt --repo abundoi/novapdfpro-releases --clobber

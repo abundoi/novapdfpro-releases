@@ -5,7 +5,7 @@ const path = require('node:path');
 const http = require('node:http');
 const https = require('node:https');
 const { execSync } = require('node:child_process');
-const { safeStorage } = require('electron');
+const { app, safeStorage } = require('electron');
 
 function loadBuildConfig() {
   try {
@@ -20,7 +20,7 @@ function loadBuildConfig() {
 }
 
 const BUILD_CONFIG = loadBuildConfig();
-const IS_PRODUCTION_RELEASE = BUILD_CONFIG.productionRelease === true;
+const IS_PRODUCTION_RELEASE = BUILD_CONFIG.productionRelease === true || Boolean(app && app.isPackaged);
 const IS_E2E_TEST = !IS_PRODUCTION_RELEASE && process.env.NOVAPDFPRO_E2E_TEST === '1';
 
 const DEFAULT_PUBLIC_KEY_PEM = `-----BEGIN PUBLIC KEY-----
@@ -180,7 +180,16 @@ function writeProtectedJson(filePath, obj, integrityKey = '') {
     const dir = path.dirname(filePath);
     if (!fs.existsSync(dir)) fs.mkdirSync(dir, { recursive: true });
 
-    if (safeStorage && safeStorage.isEncryptionAvailable()) {
+    // On Windows, DPAPI is bound to the user account and survives every app upgrade.
+    // On unsigned/ad-hoc macOS builds, Keychain entries are tied to the ad-hoc signature
+    // and can become unreadable after replacing NovaPDFPro.app; use machine-bound HMAC-sealed
+    // PLAIN2 storage on unsigned macOS so the Ed25519 license & validity always survive updates.
+    const useOsSafeStorage =
+      safeStorage &&
+      safeStorage.isEncryptionAvailable() &&
+      (process.platform !== 'darwin' || BUILD_CONFIG.macCodeSigned === true);
+
+    if (useOsSafeStorage) {
       const encrypted = safeStorage.encryptString(envelope);
       fs.writeFileSync(filePath, Buffer.concat([Buffer.from('DPAPI1:'), encrypted]));
     } else {
@@ -268,7 +277,7 @@ function postJson(urlStr, bodyObj) {
 }
 
 class LicenseManager {
-  constructor(baseStorageDir, appVersion = '01.31') {
+  constructor(baseStorageDir, appVersion = '1.32.0') {
     this.baseStorageDir = baseStorageDir;
     this.appVersion = appVersion;
     this.licensePath = path.join(baseStorageDir, 'license.dat');
@@ -467,6 +476,7 @@ class LicenseManager {
     const resp = await postJson(endpoint, {
       token: licRecord.token,
       machineFingerprint: this.machineFingerprint,
+      appVersion: this.appVersion,
     });
 
     if (resp.status >= 400 || !resp.data?.token) {
@@ -481,12 +491,22 @@ class LicenseManager {
       };
     }
 
+    const verify = verifyEd25519Token(resp.data.token, this.machineFingerprint);
+    if (!verify.valid) {
+      return {
+        success: false,
+        error: verify.reason || 'Refreshed license failed Ed25519 signature verification',
+        status: this.getStatus(),
+      };
+    }
+
     this._writeLicense({
       token: resp.data.token,
       portalUrl: cleanBase,
-      email: resp.data.email || licRecord.email,
-      licenseKey: resp.data.licenseKey || licRecord.licenseKey,
-      currentPeriodEnd: toUnixSec(resp.data.currentPeriodEnd) ?? licRecord.currentPeriodEnd,
+      email: resp.data.email || verify.payload?.email || licRecord.email,
+      licenseKey: resp.data.licenseKey || verify.payload?.licenseKey || licRecord.licenseKey,
+      currentPeriodEnd:
+        toUnixSec(resp.data.currentPeriodEnd ?? verify.payload?.currentPeriodEnd) ?? licRecord.currentPeriodEnd,
       activatedAt: Math.floor(Date.now() / 1000),
     });
     return { success: true, status: this.getStatus() };

@@ -74,6 +74,64 @@ export interface ElectronAPI {
   licenseSyncTrial: (payload?: { portalUrl?: string }) => Promise<{ success: boolean; expired?: boolean; offline?: boolean; error?: string; status?: LicenseStatusPayload }>;
   licenseSetMode?: (mode: 'FREE' | 'TRIAL') => Promise<LicenseStatusPayload>;
   openExternalUrl: (url: string) => Promise<boolean>;
+
+  updateGetPrefs?: () => Promise<UpdatePreferences>;
+  updateSetPrefs?: (patch: Partial<UpdatePreferences>) => Promise<UpdatePreferences>;
+  updateSkipVersion?: (version: string | null) => Promise<UpdatePreferences>;
+  updateCheck?: (opts?: { manual?: boolean }) => Promise<UpdateCheckResult>;
+  updateDownload?: (payload: {
+    downloadUrl: string;
+    assetName?: string | null;
+    expectedSha256?: string | null;
+  }) => Promise<UpdateDownloadResult>;
+  updateInstall?: (payload: { filePath: string }) => Promise<{
+    success: boolean;
+    launched?: boolean;
+    quitting?: boolean;
+    error?: string;
+  }>;
+  onUpdateDownloadProgress?: (callback: (progress: UpdateDownloadProgress) => void) => () => void;
+}
+
+export interface UpdatePreferences {
+  autoCheckOnStartup: boolean;
+  skippedVersion: string | null;
+  lastCheckedAt: string | null;
+}
+
+export interface UpdateCheckResult {
+  success: boolean;
+  offline: boolean;
+  currentVersion: string;
+  latestVersion?: string;
+  releaseName?: string;
+  releaseDate?: string;
+  releaseNotes?: string[];
+  recommended?: boolean;
+  updateAvailable: boolean;
+  shouldPrompt?: boolean;
+  isSkipped?: boolean;
+  assetName?: string | null;
+  downloadUrl?: string | null;
+  sizeBytes?: number;
+  expectedSha256?: string | null;
+  releasePageUrl?: string;
+  error?: string;
+  prefs?: UpdatePreferences;
+}
+
+export interface UpdateDownloadProgress {
+  receivedBytes: number;
+  totalBytes: number;
+  percent: number;
+}
+
+export interface UpdateDownloadResult {
+  success: boolean;
+  filePath?: string;
+  sha256?: string;
+  verified?: boolean;
+  error?: string;
 }
 
 export interface LicenseStatusPayload {

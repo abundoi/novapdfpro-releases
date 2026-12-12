@@ -2,8 +2,9 @@ const { app, BrowserWindow, ipcMain, dialog, shell, session, Menu } = require('e
 const path = require('node:path');
 const fs = require('node:fs');
 const http = require('node:http');
-const { execFile, execFileSync } = require('node:child_process');
+const { execFile, execFileSync, spawn } = require('node:child_process');
 const { LicenseManager } = require('./licenseManager.cjs');
+const { UpdateManager } = require('./updateManager.cjs');
 
 function loadMainBuildConfig() {
   try {
@@ -18,7 +19,7 @@ function loadMainBuildConfig() {
 }
 
 const MAIN_BUILD_CONFIG = loadMainBuildConfig();
-const IS_PRODUCTION_RELEASE = MAIN_BUILD_CONFIG.productionRelease === true;
+const IS_PRODUCTION_RELEASE = MAIN_BUILD_CONFIG.productionRelease === true || Boolean(app && app.isPackaged);
 const IS_E2E_TEST = !IS_PRODUCTION_RELEASE && process.env.NOVAPDFPRO_E2E_TEST === '1';
 
 let mainWindow = null;
@@ -97,6 +98,7 @@ const paths = {
 };
 
 const licenseManager = new LicenseManager(baseStorageDir, app.getVersion());
+const updateManager = new UpdateManager(baseStorageDir, paths.temp, app.getVersion());
 
 // Ensure directories exist
 Object.values(paths).forEach((p) => {
@@ -311,8 +313,15 @@ ipcMain.handle('dialog:save-pdf', async (event, { defaultName, data }) => {
 // Storage and file system operations
 ipcMain.handle('fs:save-backup', async (event, { name, data }) => {
   try {
-    const filename = `${name.replace(/\.[^/.]+$/, '')}_bak_${Date.now()}.pdf`;
-    const fullPath = path.join(paths.backups, filename);
+    const safeBase = path
+      .basename(String(name || 'Document').replace(/[<>:"/\\|?*]/g, '_'))
+      .replace(/\.[^/.]+$/, '');
+    const filename = `${safeBase || 'Document'}_bak_${Date.now()}.pdf`;
+    const fullPath = path.resolve(paths.backups, filename);
+    const resolvedBackups = path.resolve(paths.backups) + path.sep;
+    if (!fullPath.startsWith(resolvedBackups)) {
+      return { success: false, error: 'Blocked invalid backup destination path.' };
+    }
     fs.writeFileSync(fullPath, Buffer.from(data));
     return { success: true, path: fullPath, filename };
   } catch (e) {
@@ -416,8 +425,13 @@ ipcMain.handle('app:open-external', async (event, targetUrl) => {
   }
   try {
     const parsed = new URL(targetUrl);
+    const isGitHubReleases =
+      parsed.protocol === 'https:' &&
+      parsed.origin === 'https://github.com' &&
+      parsed.pathname.startsWith('/abundoi/novapdfpro-releases');
     if (
       (parsed.protocol === 'https:' && (parsed.origin === 'https://novapdf.appmys.com' || parsed.origin === 'https://ollama.com')) ||
+      isGitHubReleases ||
       (IS_E2E_TEST && (parsed.hostname === 'localhost' || parsed.hostname === '127.0.0.1'))
     ) {
       await shell.openExternal(targetUrl);
@@ -427,6 +441,82 @@ ipcMain.handle('app:open-external', async (event, targetUrl) => {
     // Reject invalid URLs
   }
   return false;
+});
+
+// Secure User-Controlled Software Update IPC Handlers
+ipcMain.handle('update:get-prefs', async () => {
+  return updateManager.getPreferences();
+});
+
+ipcMain.handle('update:set-prefs', async (_event, patch = {}) => {
+  const safePatch = {};
+  if (typeof patch.autoCheckOnStartup === 'boolean') {
+    safePatch.autoCheckOnStartup = patch.autoCheckOnStartup;
+  }
+  if (patch.skippedVersion === null || typeof patch.skippedVersion === 'string') {
+    safePatch.skippedVersion = patch.skippedVersion;
+  }
+  return updateManager.savePreferences(safePatch);
+});
+
+ipcMain.handle('update:skip-version', async (_event, version) => {
+  return updateManager.skipVersion(version);
+});
+
+ipcMain.handle('update:check', async (_event, opts = {}) => {
+  return updateManager.checkForUpdates({ manual: Boolean(opts && opts.manual) });
+});
+
+ipcMain.handle('update:download', async (_event, payload = {}) => {
+  return updateManager.downloadUpdate(payload, (progress) => {
+    if (mainWindow && !mainWindow.isDestroyed()) {
+      mainWindow.webContents.send('update:download-progress', progress);
+    }
+  });
+});
+
+ipcMain.handle('update:install', async (_event, { filePath } = {}) => {
+  try {
+    if (!filePath || typeof filePath !== 'string') {
+      return { success: false, error: 'Missing installer file path.' };
+    }
+    const updatesRoot = path.resolve(paths.temp, 'updates') + path.sep;
+    const resolved = path.resolve(filePath);
+    if (!resolved.startsWith(updatesRoot) || !fs.existsSync(resolved)) {
+      return { success: false, error: 'Blocked installer path outside verified update cache.' };
+    }
+
+    if (process.platform === 'win32') {
+      if (path.extname(resolved).toLowerCase() !== '.exe') {
+        return { success: false, error: 'Expected verified .exe installer on Windows.' };
+      }
+      const child = spawn(resolved, [], {
+        detached: true,
+        stdio: 'ignore',
+        windowsHide: false,
+      });
+      child.unref();
+      setTimeout(() => {
+        app.quit();
+      }, 600);
+      return { success: true, launched: true, quitting: true };
+    }
+
+    if (process.platform === 'darwin') {
+      if (path.extname(resolved).toLowerCase() !== '.dmg') {
+        return { success: false, error: 'Expected verified .dmg disk image on macOS.' };
+      }
+      const errMsg = await shell.openPath(resolved);
+      if (errMsg) {
+        return { success: false, error: errMsg };
+      }
+      return { success: true, launched: true, quitting: false };
+    }
+
+    return { success: false, error: 'Unsupported platform for automatic installer launch.' };
+  } catch (err) {
+    return { success: false, error: err.message };
+  }
 });
 
 // Windows File Associations: Right-Click "Open with NovaPDFPro" & Default PDF Reader

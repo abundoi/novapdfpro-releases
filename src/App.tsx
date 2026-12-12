@@ -18,8 +18,10 @@ import { WatermarkModal } from './components/WatermarkModal';
 import { HeaderFooterModal } from './components/HeaderFooterModal';
 import { LicenseModal } from './components/LicenseModal';
 import { PasswordPromptModal } from './components/PasswordPromptModal';
+import { UpdateModal } from './components/UpdateModal';
 import { useEditorStore } from './stores/editorStore';
 import { useLicenseStore, PRO_FEATURE_LABELS, type ProFeatureKey } from './stores/licenseStore';
+import { useUpdateStore } from './stores/updateStore';
 import { pdfEngine } from './services/pdfEngine';
 import { ocrEngine } from './services/ocrEngine';
 import { converterService } from './services/converter';
@@ -36,6 +38,7 @@ if (typeof window !== 'undefined' && window.electronAPI?.isTestMode === true) {
 export const App: React.FC = () => {
   const { activeTab, setActiveTab, isPropertiesOpen, undo, redo, loadPdfBytes } = useEditorStore();
   const { hasEntitlement, openLicenseModal, loadLicenseStatus, tier } = useLicenseStore();
+  const { initUpdateState } = useUpdateStore();
 
   const [isAiOpen, setIsAiOpen] = useState(false);
   const [isWatermarkOpen, setIsWatermarkOpen] = useState(false);
@@ -43,6 +46,7 @@ export const App: React.FC = () => {
 
   useEffect(() => {
     loadLicenseStatus();
+    initUpdateState();
 
     if (window.electronAPI?.consumeInitialPdf) {
       window.electronAPI
@@ -64,7 +68,7 @@ export const App: React.FC = () => {
         }
       });
     }
-  }, [loadLicenseStatus, loadPdfBytes, setActiveTab]);
+  }, [loadLicenseStatus, initUpdateState, loadPdfBytes, setActiveTab]);
 
   // Global Keyboard Shortcuts (Undo / Redo)
   useEffect(() => {
@@ -204,6 +208,7 @@ export const App: React.FC = () => {
       />
       <LicenseModal />
       <PasswordPromptModal />
+      <UpdateModal />
     </div>
   );
 };

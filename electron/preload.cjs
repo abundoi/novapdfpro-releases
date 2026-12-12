@@ -51,4 +51,17 @@ contextBridge.exposeInMainWorld('electronAPI', {
     ? { licenseSetMode: (mode) => ipcRenderer.invoke('license:set-mode', mode) }
     : {}),
   openExternalUrl: (url) => ipcRenderer.invoke('app:open-external', url),
+
+  // Secure User-Controlled Software Updates
+  updateGetPrefs: () => ipcRenderer.invoke('update:get-prefs'),
+  updateSetPrefs: (patch) => ipcRenderer.invoke('update:set-prefs', patch),
+  updateSkipVersion: (version) => ipcRenderer.invoke('update:skip-version', version),
+  updateCheck: (opts) => ipcRenderer.invoke('update:check', opts),
+  updateDownload: (payload) => ipcRenderer.invoke('update:download', payload),
+  updateInstall: (payload) => ipcRenderer.invoke('update:install', payload),
+  onUpdateDownloadProgress: (callback) => {
+    const listener = (_event, progress) => callback(progress);
+    ipcRenderer.on('update:download-progress', listener);
+    return () => ipcRenderer.removeListener('update:download-progress', listener);
+  },
 });

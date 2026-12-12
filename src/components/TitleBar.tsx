@@ -7,14 +7,17 @@ import {
   Copy,
   HardDrive,
   Crown,
+  ArrowUpCircle,
 } from 'lucide-react';
 import { useEditorStore } from '../stores/editorStore';
 import { useLicenseStore } from '../stores/licenseStore';
+import { useUpdateStore } from '../stores/updateStore';
 
 export const TitleBar: React.FC = () => {
   const [isMax, setIsMax] = useState(false);
   const { currentFileName, isDirty, isSaving, statusMessage } = useEditorStore();
   const { tier, trialDaysRemaining, openLicenseModal } = useLicenseStore();
+  const { appVersion, checkResult, openUpdateModal } = useUpdateStore();
 
   useEffect(() => {
     if (window.electronAPI) {
@@ -36,7 +39,18 @@ export const TitleBar: React.FC = () => {
             <FileText className="w-3.5 h-3.5" />
           </div>
           <span className="text-slate-100 font-bold text-sm tracking-tight">NovaPDFPro</span>
-          <span className="text-[10px] font-mono text-slate-400">v01.31</span>
+          <span className="text-[10px] font-mono text-slate-400">v{appVersion}</span>
+          {checkResult?.updateAvailable && !checkResult.isSkipped && (
+            <button
+              type="button"
+              onClick={openUpdateModal}
+              className="text-[10px] px-2 py-0.5 rounded font-mono border bg-sky-500/20 text-sky-300 border-sky-500/40 hover:bg-sky-500/30 flex items-center space-x-1 transition-colors cursor-pointer"
+              title={`Recommended update v${checkResult.latestVersion} available — click to review`}
+            >
+              <ArrowUpCircle className="w-2.5 h-2.5" />
+              <span>UPDATE v{checkResult.latestVersion}</span>
+            </button>
+          )}
           <button
             type="button"
             onClick={() => openLicenseModal()}

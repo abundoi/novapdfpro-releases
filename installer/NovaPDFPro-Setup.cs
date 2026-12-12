@@ -14,8 +14,8 @@ using Microsoft.Win32;
 [assembly: AssemblyDescription("Offline Enterprise-Grade PDF Editor Installer")]
 [assembly: AssemblyProduct("NovaPDFPro")]
 [assembly: AssemblyCompany("NovaPDFPro")]
-[assembly: AssemblyVersion("1.31.0.0")]
-[assembly: AssemblyFileVersion("1.31.0.0")]
+[assembly: AssemblyVersion("1.32.0.0")]
+[assembly: AssemblyFileVersion("1.32.0.0")]
 
 namespace NovaPDFProSetup
 {
@@ -73,6 +73,11 @@ namespace NovaPDFProSetup
                 Directory.CreateDirectory(targetDir);
             }
 
+            bool isUpgrade = File.Exists(Path.Combine(targetDir, "NovaPDFPro.exe"));
+            if (isUpgrade)
+            {
+                log("Existing NovaPDFPro installation detected — upgrading in-place (license key, validity & local settings will be preserved).");
+            }
             log("Target folder: " + targetDir);
             setProgress(8);
 
@@ -177,7 +182,7 @@ namespace NovaPDFProSetup
                     if (key != null)
                     {
                         key.SetValue("DisplayName", "NovaPDFPro (Offline Desktop Edition)");
-                        key.SetValue("DisplayVersion", "01.31");
+                        key.SetValue("DisplayVersion", "1.32.0");
                         key.SetValue("Publisher", "NovaPDFPro");
                         key.SetValue("DisplayIcon", icoPath);
                         key.SetValue("InstallLocation", targetDir);

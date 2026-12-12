@@ -38,9 +38,12 @@ if (-not (Test-Path $csc)) {
     throw "Microsoft C# Compiler not found at: $csc"
 }
 
+$pkgJson = Get-Content (Join-Path $root "package.json") -Raw | ConvertFrom-Json
+$appVersion = $pkgJson.version
+
 Write-Host "==========================================================" -ForegroundColor Cyan
 Write-Host "Building Consolidated Standalone Windows Installer" -ForegroundColor Cyan
-Write-Host "Product: NovaPDFPro v01.31 (x64)" -ForegroundColor Cyan
+Write-Host "Product: NovaPDFPro v$appVersion (x64)" -ForegroundColor Cyan
 Write-Host "==========================================================" -ForegroundColor Cyan
 
 # Stop any running processes that could lock release or staging files

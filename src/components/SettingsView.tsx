@@ -2,6 +2,7 @@ import React, { useEffect, useState } from 'react';
 import { dbService } from '../services/db';
 import { aiAssistant } from '../services/aiAssistant';
 import { useLicenseStore } from '../stores/licenseStore';
+import { useUpdateStore } from '../stores/updateStore';
 import { AppSettings } from '../types';
 import type { PdfAssociationStatus } from '../types/electron';
 import {
@@ -17,11 +18,25 @@ import {
   Save,
   FileCheck2,
   MousePointerClick,
+  DownloadCloud,
+  Sparkles,
 } from 'lucide-react';
 
 export const SettingsView: React.FC = () => {
   const { tier, status, email, licenseKeyMasked, trialDaysRemaining, openLicenseModal } =
     useLicenseStore();
+  const {
+    appVersion,
+    platform,
+    arch,
+    prefs: updatePrefs,
+    checkResult: updateCheck,
+    isChecking: isCheckingUpdate,
+    lastError: updateError,
+    checkForUpdates,
+    setAutoCheck,
+    openUpdateModal,
+  } = useUpdateStore();
   const [settings, setSettings] = useState<AppSettings>(dbService.getSettings());
   const [hasUnsavedChanges, setHasUnsavedChanges] = useState(false);
   const [saveSuccess, setSaveSuccess] = useState(false);
@@ -173,6 +188,83 @@ export const SettingsView: React.FC = () => {
           >
             Manage License / Upgrade
           </button>
+        </div>
+
+        {/* 0a. Application Version & Secure User-Controlled Updates */}
+        <div className="bg-slate-900 border border-slate-800 rounded-xl p-6 space-y-4">
+          <div className="flex flex-wrap items-center justify-between gap-4">
+            <div className="space-y-1">
+              <div className="flex items-center space-x-2 text-sm font-semibold text-slate-200">
+                <DownloadCloud className="w-4 h-4 text-sky-400" />
+                <span>Application Version &amp; Software Updates</span>
+                <span className="px-2 py-0.5 rounded bg-slate-800 border border-slate-700 text-[11px] font-mono text-sky-300">
+                  v{appVersion}
+                </span>
+              </div>
+              <p className="text-xs text-slate-400">
+                Platform:{' '}
+                <strong className="text-slate-200">
+                  {platform === 'darwin' ? 'macOS' : platform === 'win32' ? 'Windows' : platform} ({arch})
+                </strong>
+                {updatePrefs.lastCheckedAt
+                  ? ` • Last checked: ${new Date(updatePrefs.lastCheckedAt).toLocaleString()}`
+                  : ' • Not checked yet'}
+              </p>
+              <p className="text-[11px] text-emerald-300/80">
+                Updates are SHA-256 verified and optional — your license key, validity period, and local settings always stay intact.
+              </p>
+            </div>
+
+            <div className="flex flex-wrap items-center gap-2">
+              {updateCheck?.updateAvailable && (
+                <button
+                  type="button"
+                  onClick={openUpdateModal}
+                  className="inline-flex items-center space-x-1.5 px-3.5 py-2 rounded-lg bg-emerald-600 hover:bg-emerald-500 text-white text-xs font-semibold shadow transition-colors"
+                >
+                  <Sparkles className="w-3.5 h-3.5" />
+                  <span>Review Update v{updateCheck.latestVersion}</span>
+                </button>
+              )}
+              <button
+                type="button"
+                disabled={isCheckingUpdate || !window.electronAPI?.updateCheck}
+                onClick={() => void checkForUpdates(true)}
+                className="inline-flex items-center space-x-1.5 px-4 py-2 rounded-lg bg-slate-800 hover:bg-slate-700 text-slate-200 border border-slate-700 text-xs font-semibold transition-colors disabled:opacity-40"
+              >
+                <RefreshCw className={`w-3.5 h-3.5 text-sky-400 ${isCheckingUpdate ? 'animate-spin' : ''}`} />
+                <span>{isCheckingUpdate ? 'Checking…' : 'Check for Updates'}</span>
+              </button>
+            </div>
+          </div>
+
+          <div className="flex flex-wrap items-center justify-between gap-3 pt-2 border-t border-slate-800/80">
+            <label className="flex items-center space-x-2 cursor-pointer text-xs text-slate-300">
+              <input
+                type="checkbox"
+                checked={updatePrefs.autoCheckOnStartup}
+                onChange={(e) => void setAutoCheck(e.target.checked)}
+                className="accent-sky-500 rounded"
+              />
+              <span>Automatically check for recommended updates on startup (disable for air-gapped PCs)</span>
+            </label>
+
+            {updateCheck?.success && !updateCheck.updateAvailable && (
+              <span className="text-[11px] font-medium text-emerald-400">
+                ✓ You are on the latest version (v{appVersion})
+              </span>
+            )}
+            {updateCheck?.updateAvailable && (
+              <span className="text-[11px] font-medium text-sky-300">
+                Recommended update v{updateCheck.latestVersion} available
+              </span>
+            )}
+            {updateError && (
+              <span className="text-[11px] text-amber-300">
+                {updateCheck?.offline ? 'Offline — unable to reach release server.' : updateError}
+              </span>
+            )}
+          </div>
         </div>
 
         {/* 0b. Windows PDF File Associations ("Open with" & Default PDF Reader) */}
