@@ -3,7 +3,15 @@ import { useEditorStore } from '../stores/editorStore';
 import { useLicenseStore } from '../stores/licenseStore';
 import { pdfEngine, RenderPageResult } from '../services/pdfEngine';
 import { Point, Rect, StampType } from '../types';
-import { STAMP_TEMPLATES, calculateStampDimensions } from '../constants/stamps';
+import {
+  STAMP_TEMPLATES,
+  NOTE_COLOR_PRESETS,
+  calculateStampDimensions,
+  loadCustomStamps,
+  saveCustomStamp,
+  deleteCustomStamp,
+  type StampTemplate,
+} from '../constants/stamps';
 import { formatCertificateTimestamp } from '../services/signatureService';
 import {
   Sparkles,
@@ -21,6 +29,12 @@ import {
   AlignLeft,
   AlignCenter,
   AlignRight,
+  Copy,
+  SlidersHorizontal,
+  RotateCw,
+  ChevronDown,
+  ChevronUp,
+  Upload,
 } from 'lucide-react';
 
 export const PDFViewer: React.FC = () => {
@@ -28,8 +42,18 @@ export const PDFViewer: React.FC = () => {
     pdfBytes,
     pdfDocProxy,
     currentPage,
+    pageCount,
     zoom,
     activeTool,
+    armedStamp,
+    setArmedStamp,
+    pendingFitMode,
+    requestFitMode,
+    duplicateSelectedItem,
+    setPropertiesOpen,
+    setCurrentPage,
+    setZoom,
+    loadPdfBytes,
     activeColor,
     activeFontSize,
     activeFontFamily,
@@ -230,15 +254,111 @@ export const PDFViewer: React.FC = () => {
     }
   };
 
-  // Floating Stamp Dropdown & Custom Stamp State
+  // Floating Stamp Dropdown, Armed Ghost Preview & Saved Custom Stamps State
   const [floatingStampCoords, setFloatingStampCoords] = useState<Point | null>(null);
+  const [stampCursorCoords, setStampCursorCoords] = useState<Point | null>(null);
+  const [customStamps, setCustomStamps] = useState<StampTemplate[]>(() => loadCustomStamps());
   const [editingStampId, setEditingStampId] = useState<string | null>(null);
   const [editingStampVal, setEditingStampVal] = useState<string>('');
   const [customStampLabel, setCustomStampLabel] = useState<string>('');
   const [customStampColor, setCustomStampColor] = useState<string>('#10b981');
   const [customStampAngled, setCustomStampAngled] = useState<boolean>(true);
+  const [isEditorDragOver, setIsEditorDragOver] = useState(false);
+
+  // Scroll-to-next-page edge accumulator & hint
+  const wheelEdgeAccRef = useRef(0);
+  const wheelLastTurnRef = useRef(0);
+  const pendingScrollPositionRef = useRef<'top' | 'bottom' | null>(null);
+  const [edgeHint, setEdgeHint] = useState<'next' | 'prev' | null>(null);
 
   const scale = zoom * 1.5;
+
+  // Respond to Fit Width / Fit Page requests from Toolbar
+  useEffect(() => {
+    if (!pendingFitMode || !containerRef.current || !pageRenderData) return;
+    const container = containerRef.current;
+    const availW = Math.max(200, container.clientWidth - 72);
+    const availH = Math.max(200, container.clientHeight - 72);
+    const basePageW = pageRenderData.viewportWidth / scale;
+    const basePageH = pageRenderData.viewportHeight / scale;
+    if (basePageW > 0 && basePageH > 0) {
+      const targetScale =
+        pendingFitMode === 'width'
+          ? availW / basePageW
+          : Math.min(availW / basePageW, availH / basePageH);
+      const nextZoom = Math.max(0.4, Math.min(3.0, Number((targetScale / 1.5).toFixed(2))));
+      setZoom(nextZoom);
+    }
+    requestFitMode(null);
+  }, [pendingFitMode, pageRenderData, scale, setZoom, requestFitMode]);
+
+  // After switching pages via scroll, position scrollTop at top (for next page) or bottom (for prev page)
+  useEffect(() => {
+    if (!pendingScrollPositionRef.current || !containerRef.current || isRendering) return;
+    const target = pendingScrollPositionRef.current;
+    pendingScrollPositionRef.current = null;
+    if (target === 'top') {
+      containerRef.current.scrollTop = 0;
+    } else if (target === 'bottom') {
+      containerRef.current.scrollTop = containerRef.current.scrollHeight;
+    }
+    setEdgeHint(null);
+  }, [currentPage, isRendering]);
+
+  const handleContainerWheel = (e: React.WheelEvent<HTMLDivElement>) => {
+    // Ctrl/Cmd + Wheel => smooth zoom
+    if (e.ctrlKey || e.metaKey) {
+      e.preventDefault();
+      if (e.deltaY < 0) zoomIn();
+      else if (e.deltaY > 0) zoomOut();
+      return;
+    }
+
+    const el = containerRef.current;
+    if (!el || pageCount <= 1) return;
+
+    const now = Date.now();
+    if (now - wheelLastTurnRef.current < 380) return;
+
+    const atBottom = el.scrollTop + el.clientHeight >= el.scrollHeight - 4;
+    const atTop = el.scrollTop <= 4;
+
+    if (e.deltaY > 0 && atBottom && currentPage < pageCount) {
+      setEdgeHint('next');
+      wheelEdgeAccRef.current = wheelEdgeAccRef.current > 0 ? wheelEdgeAccRef.current + e.deltaY : e.deltaY;
+      if (wheelEdgeAccRef.current >= 110) {
+        wheelEdgeAccRef.current = 0;
+        wheelLastTurnRef.current = now;
+        pendingScrollPositionRef.current = 'top';
+        setCurrentPage(currentPage + 1);
+      }
+    } else if (e.deltaY < 0 && atTop && currentPage > 1) {
+      setEdgeHint('prev');
+      wheelEdgeAccRef.current = wheelEdgeAccRef.current < 0 ? wheelEdgeAccRef.current + e.deltaY : e.deltaY;
+      if (wheelEdgeAccRef.current <= -110) {
+        wheelEdgeAccRef.current = 0;
+        wheelLastTurnRef.current = now;
+        pendingScrollPositionRef.current = 'bottom';
+        setCurrentPage(currentPage - 1);
+      }
+    } else {
+      wheelEdgeAccRef.current = 0;
+      if (edgeHint) setEdgeHint(null);
+    }
+  };
+
+  const handleEditorDrop = async (e: React.DragEvent<HTMLDivElement>) => {
+    e.preventDefault();
+    e.stopPropagation();
+    setIsEditorDragOver(false);
+    const file = Array.from(e.dataTransfer.files || []).find(
+      (f) => f.type === 'application/pdf' || f.name.toLowerCase().endsWith('.pdf')
+    );
+    if (!file) return;
+    const diskPath = (file as any).path as string | undefined;
+    const buf = await file.arrayBuffer();
+    await loadPdfBytes(new Uint8Array(buf), file.name, diskPath);
+  };
 
   // Render the current page on canvas
   useEffect(() => {
@@ -454,8 +574,31 @@ export const PDFViewer: React.FC = () => {
       return;
     }
 
-    // 2. STAMP TOOL (Show floating dropdown list at click coordinates)
+    // 2. STAMP TOOL (1-click armed stamp placement OR open floating picker)
     if (activeTool === 'stamp') {
+      if (armedStamp) {
+        const dims = calculateStampDimensions(armedStamp.label, true);
+        addAnnotation({
+          pageIndex,
+          type: 'stamp',
+          rect: {
+            x: Math.max(4, Math.round(coords.x - dims.width / 2)),
+            y: Math.max(4, Math.round(coords.y - dims.height / 2)),
+            width: dims.width,
+            height: dims.height,
+          },
+          color: armedStamp.color,
+          stampType: armedStamp.type,
+          stampLabel: armedStamp.label,
+          stampStyle: armedStamp.defaultStyle,
+          rotation: armedStamp.defaultRotation,
+          showTimestamp: true,
+          opacity: 0.95,
+        });
+        setStatusMessage(`Stamped "${armedStamp.label}" — click again to place more, or press Esc to finish`);
+        return;
+      }
+      setCustomStamps(loadCustomStamps());
       setFloatingStampCoords(coords);
       return;
     }
@@ -503,14 +646,16 @@ export const PDFViewer: React.FC = () => {
       if (activeTool === 'draw') {
         setCurrentPoints([coords]);
       } else if (activeTool === 'note') {
-        // Direct note creation with auto-opened editor
+        // Direct note creation with auto-opened editor & PDF callout card enabled
         addAnnotation({
           pageIndex,
           type: 'note',
           rect: { x: Math.round(coords.x), y: Math.round(coords.y), width: 26, height: 26 },
-          color: '#fbbf24',
+          color: '#f59e0b',
           text: '',
           opacity: 1,
+          resolved: false,
+          exportNoteCard: true,
         });
         setIsDrawing(false);
         setTimeout(() => {
@@ -1060,18 +1205,85 @@ export const PDFViewer: React.FC = () => {
   return (
     <div
       ref={containerRef}
+      onWheel={handleContainerWheel}
+      onDragOver={(e) => {
+        e.preventDefault();
+        if (!isEditorDragOver) setIsEditorDragOver(true);
+      }}
+      onDragLeave={(e) => {
+        if (e.currentTarget === e.target) setIsEditorDragOver(false);
+      }}
+      onDrop={(e) => void handleEditorDrop(e)}
       onMouseDown={handleContainerMouseDown}
-      onMouseMove={handleContainerMouseMove}
+      onMouseMove={(e) => {
+        handleContainerMouseMove(e);
+        if (activeTool === 'stamp' && armedStamp && overlayRef.current) {
+          setStampCursorCoords(getCanvasCoords(e));
+        } else if (stampCursorCoords) {
+          setStampCursorCoords(null);
+        }
+      }}
       onMouseUp={handleContainerMouseUp}
-      onMouseLeave={handleContainerMouseUp}
+      onMouseLeave={() => {
+        handleContainerMouseUp();
+        setStampCursorCoords(null);
+      }}
       className={`flex-1 overflow-auto bg-slate-950 p-8 flex relative select-none ${
         activeTool === 'hand'
           ? isPanning
             ? 'cursor-grabbing'
             : 'cursor-grab'
+          : activeTool === 'stamp' && armedStamp
+          ? 'cursor-crosshair'
           : 'cursor-default'
       }`}
     >
+      {isEditorDragOver && (
+        <div className="fixed inset-0 z-50 bg-slate-950/85 backdrop-blur-sm flex items-center justify-center pointer-events-none">
+          <div className="rounded-2xl border-2 border-dashed border-sky-400/70 bg-slate-900/90 px-10 py-8 text-center shadow-2xl space-y-2">
+            <Upload className="w-10 h-10 text-sky-400 mx-auto" />
+            <p className="text-base font-bold text-white">Drop PDF to Open</p>
+            <p className="text-xs text-slate-400">Opens locally offline in the editor</p>
+          </div>
+        </div>
+      )}
+
+      {/* Armed Stamp Mode Indicator Pill */}
+      {activeTool === 'stamp' && armedStamp && (
+        <div className="fixed bottom-5 left-1/2 -translate-x-1/2 z-40 flex items-center space-x-2.5 px-3.5 py-2 rounded-full bg-slate-900/95 border border-emerald-500/50 text-xs text-slate-100 shadow-2xl backdrop-blur">
+          <Stamp className="w-3.5 h-3.5 text-emerald-400" />
+          <span>
+            Armed: <strong className="text-emerald-300">{armedStamp.label}</strong> — click anywhere to stamp
+          </span>
+          <button
+            type="button"
+            onClick={() => {
+              setArmedStamp(null);
+              useEditorStore.getState().setActiveTool('select');
+            }}
+            className="px-2 py-0.5 rounded-full bg-slate-800 hover:bg-slate-700 text-[10px] text-slate-300"
+          >
+            Done (Esc)
+          </button>
+        </div>
+      )}
+
+      {/* Subtle Scroll-to-Next/Previous Page Edge Hint */}
+      {edgeHint && pageCount > 1 && (
+        <div className="fixed bottom-5 right-8 z-40 flex items-center space-x-1.5 px-3 py-1.5 rounded-full bg-slate-900/90 border border-sky-500/40 text-[11px] text-sky-300 shadow-lg backdrop-blur pointer-events-none">
+          {edgeHint === 'next' ? (
+            <>
+              <ChevronDown className="w-3.5 h-3.5 animate-bounce" />
+              <span>Keep scrolling for Page {currentPage + 1}</span>
+            </>
+          ) : (
+            <>
+              <ChevronUp className="w-3.5 h-3.5 animate-bounce" />
+              <span>Keep scrolling for Page {currentPage - 1}</span>
+            </>
+          )}
+        </div>
+      )}
       {/* Centered Page Document Wrapper */}
       <div
         className="relative shadow-2xl rounded bg-white border border-slate-700/60 m-auto shrink-0"
@@ -2149,25 +2361,80 @@ export const PDFViewer: React.FC = () => {
                       </button>
                     )}
 
-                    {/* Quick Edit Pencil Badge when selected */}
+                    {/* Floating Contextual Quick-Action Bar on Selected Stamp */}
                     {isSelected && !isEditingStamp && !ann.certificateMeta && (
-                      <button
-                        type="button"
-                        onMouseDown={(e) => {
-                          e.preventDefault();
-                          e.stopPropagation();
-                        }}
-                        onClick={(e) => {
-                          e.preventDefault();
-                          e.stopPropagation();
-                          setEditingStampId(ann.id);
-                          setEditingStampVal(stampLabelText);
-                        }}
-                        className="absolute -top-3 right-3 w-5 h-5 rounded-full bg-brand-600 hover:bg-brand-500 text-white flex items-center justify-center shadow-md z-40 transition-transform hover:scale-110"
-                        title="Edit stamp label"
+                      <div
+                        onMouseDown={(e) => e.stopPropagation()}
+                        onClick={(e) => e.stopPropagation()}
+                        className="absolute -top-9 left-1/2 -translate-x-1/2 flex items-center space-x-0.5 px-1.5 py-1 rounded-lg bg-slate-900/95 border border-slate-700 shadow-2xl z-40 whitespace-nowrap"
                       >
-                        <Edit3 className="w-2.5 h-2.5 stroke-[2.5]" />
-                      </button>
+                        <button
+                          type="button"
+                          onClick={() => {
+                            const nextStyle =
+                              stampStyle === 'classic'
+                                ? 'solid'
+                                : stampStyle === 'solid'
+                                ? 'outline'
+                                : 'classic';
+                            updateAnnotation(ann.id, { stampStyle: nextStyle });
+                          }}
+                          className="px-1.5 py-0.5 rounded text-[10px] font-medium text-slate-200 hover:bg-slate-800 capitalize"
+                          title="Cycle Stamp Style (Classic / Solid / Outline)"
+                        >
+                          {stampStyle}
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => {
+                            const curRot = ann.rotation || 0;
+                            const nextRot = curRot === 0 ? -10 : curRot === -10 ? 10 : 0;
+                            updateAnnotation(ann.id, { rotation: nextRot });
+                          }}
+                          className="p-1 rounded text-slate-300 hover:bg-slate-800 hover:text-white"
+                          title="Cycle Tilt Angle (0° / -10° / +10°)"
+                        >
+                          <RotateCw className="w-3 h-3" />
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setEditingStampId(ann.id);
+                            setEditingStampVal(stampLabelText);
+                          }}
+                          className="p-1 rounded text-sky-400 hover:bg-slate-800"
+                          title="Edit Stamp Label"
+                        >
+                          <Edit3 className="w-3 h-3" />
+                        </button>
+                        <button
+                          type="button"
+                          onClick={duplicateSelectedItem}
+                          className="p-1 rounded text-slate-300 hover:bg-slate-800 hover:text-white"
+                          title="Duplicate Stamp (Ctrl+D)"
+                        >
+                          <Copy className="w-3 h-3" />
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => setPropertiesOpen(true)}
+                          className="p-1 rounded text-slate-300 hover:bg-slate-800 hover:text-white"
+                          title="More Options (Open Inspector)"
+                        >
+                          <SlidersHorizontal className="w-3 h-3" />
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => {
+                            deleteAnnotation(ann.id);
+                            selectItem(null, null);
+                          }}
+                          className="p-1 rounded text-red-400 hover:bg-red-950/60"
+                          title="Delete Stamp (Delete)"
+                        >
+                          <Trash2 className="w-3 h-3" />
+                        </button>
+                      </div>
                     )}
 
                     {/* Direct Close / Delete 'X' on Stamp (visible when selected or editing) */}
@@ -2214,125 +2481,148 @@ export const PDFViewer: React.FC = () => {
                   </div>
                 )}
 
-                {/* Sticky Note Annotation with Direct Editing & Close 'X' */}
+                {/* Sticky Note Annotation — Cohesive Dark UI, Color Swatches, Resolved Toggle & Hover Preview */}
                 {ann.type === 'note' && (
-                  <div className="relative w-full h-full">
+                  <div className="relative w-full h-full group">
                     <div
                       onClick={(e) => {
                         e.stopPropagation();
                         selectItem(ann.id, 'annotation');
                       }}
-                      style={{ backgroundColor: ann.color || '#fbbf24' }}
-                      className="w-full h-full rounded-md hover:brightness-105 border border-amber-800/60 flex items-center justify-center shadow-lg text-xs font-bold text-slate-900 cursor-pointer transition-transform hover:scale-105"
-                      title={ann.text || 'Click to edit sticky note'}
+                      style={{
+                        backgroundColor: ann.resolved ? '#10b981' : ann.color || '#f59e0b',
+                      }}
+                      className="w-full h-full rounded-md hover:brightness-110 border border-slate-900/50 flex items-center justify-center shadow-lg text-xs font-bold text-slate-950 cursor-pointer transition-transform hover:scale-105"
+                      title={ann.text ? `${ann.resolved ? '[Resolved] ' : ''}${ann.text}` : 'Click to edit sticky note'}
                     >
-                      💬
+                      {ann.resolved ? <Check className="w-3.5 h-3.5 stroke-[3]" /> : <MessageSquare className="w-3.5 h-3.5 stroke-[2.4]" />}
                     </div>
 
-                    {/* Direct Close / Delete 'X' Button on Closed Pin */}
-                    {!isSelected && (
-                      <button
-                        type="button"
-                        onMouseDown={(e) => {
-                          e.preventDefault();
-                          e.stopPropagation();
-                        }}
-                        onClick={(e) => {
-                          e.preventDefault();
-                          e.stopPropagation();
-                          deleteAnnotation(ann.id);
-                          selectItem(null, null);
-                        }}
-                        className="absolute -top-2 -right-2 w-4 h-4 rounded-full bg-red-600 hover:bg-red-500 text-white flex items-center justify-center shadow z-30 transition-transform hover:scale-110"
-                        title="Delete note (X)"
-                      >
-                        <X className="w-2.5 h-2.5 stroke-[2.5]" />
-                      </button>
+                    {/* Hover Preview Tooltip when Collapsed */}
+                    {!isSelected && ann.text && (
+                      <div className="pointer-events-none opacity-0 group-hover:opacity-100 transition-opacity absolute left-8 -top-1 w-52 rounded-lg bg-slate-900/95 border border-slate-700 px-2.5 py-2 text-[11px] text-slate-200 shadow-xl z-40">
+                        <p className="font-semibold text-[10px] text-slate-400 mb-0.5">
+                          {ann.author || 'Note'} {ann.resolved ? '• Resolved' : ''}
+                        </p>
+                        <p className="line-clamp-3 leading-snug">{ann.text}</p>
+                      </div>
                     )}
 
-                    {/* Expanded Note Card with Immediate Direct Edit */}
+                    {/* Expanded Note Card with Direct Edit, Color Swatches & Resolved Toggle */}
                     {isSelected && (
                       <div
                         onMouseDown={(e) => e.stopPropagation()}
                         onClick={(e) => e.stopPropagation()}
-                        className={`absolute -top-2 w-64 bg-amber-50 border-2 border-amber-400 rounded-lg shadow-2xl p-3 z-40 text-slate-900 text-xs animate-in fade-in zoom-in-95 duration-150 ${
-                          ann.rect.x * scale + 285 > (pageRenderData?.viewportWidth || 892)
+                        className={`absolute -top-2 w-72 bg-slate-900 border border-slate-700 rounded-xl shadow-2xl overflow-hidden z-40 text-slate-100 text-xs animate-in fade-in zoom-in-95 duration-150 ${
+                          ann.rect.x * scale + 305 > (pageRenderData?.viewportWidth || 892)
                             ? 'right-8'
                             : 'left-8'
                         }`}
                       >
-                        <div className="flex items-center justify-between border-b border-amber-200 pb-1.5 mb-2">
-                          <div className="flex items-center space-x-1.5 font-bold text-amber-900">
-                            <MessageSquare className="w-3.5 h-3.5 text-amber-700" />
-                            <span>Sticky Note</span>
-                          </div>
-                          {/* Prominent Remove / Close 'X' Button */}
-                          <button
-                            type="button"
-                            onMouseDown={(e) => {
-                              e.preventDefault();
-                              e.stopPropagation();
-                            }}
-                            onClick={(e) => {
-                              e.preventDefault();
-                              e.stopPropagation();
-                              deleteAnnotation(ann.id);
-                              selectItem(null, null);
-                            }}
-                            className="w-5 h-5 rounded-full bg-amber-200 hover:bg-red-500 hover:text-white text-amber-900 flex items-center justify-center transition-colors shadow-sm"
-                            title="Remove Note (Delete X)"
-                          >
-                            <X className="w-3.5 h-3.5 stroke-[2.5]" />
-                          </button>
-                        </div>
-
-                        {/* Direct Note Textarea */}
-                        <textarea
-                          autoFocus
-                          value={ann.text || ''}
-                          onMouseDown={(e) => e.stopPropagation()}
-                          onChange={(e) => updateAnnotation(ann.id, { text: e.target.value })}
-                          placeholder="Type note or comment here..."
-                          rows={3}
-                          className="w-full bg-amber-100/60 border border-amber-300 rounded p-1.5 text-xs text-amber-950 placeholder-amber-700/60 outline-none focus:ring-1 focus:ring-amber-500 resize-none font-sans"
+                        <div
+                          className="h-1 w-full"
+                          style={{ backgroundColor: ann.resolved ? '#10b981' : ann.color || '#f59e0b' }}
                         />
+                        <div className="p-3 space-y-2.5">
+                          <div className="flex items-center justify-between border-b border-slate-800 pb-2">
+                            <div className="flex items-center space-x-1.5 font-semibold text-slate-100">
+                              <MessageSquare
+                                className="w-3.5 h-3.5"
+                                style={{ color: ann.resolved ? '#10b981' : ann.color || '#f59e0b' }}
+                              />
+                              <span>Sticky Note</span>
+                              {ann.resolved && (
+                                <span className="px-1.5 py-0.5 rounded-full text-[9px] font-semibold bg-emerald-500/20 text-emerald-300 border border-emerald-500/30">
+                                  Resolved
+                                </span>
+                              )}
+                            </div>
+                            <div className="flex items-center space-x-1">
+                              <button
+                                type="button"
+                                onClick={() => setPropertiesOpen(true)}
+                                className="p-1 rounded text-slate-400 hover:text-white hover:bg-slate-800"
+                                title="More Note Options (Inspector)"
+                              >
+                                <SlidersHorizontal className="w-3 h-3" />
+                              </button>
+                              <button
+                                type="button"
+                                onClick={() => selectItem(null, null)}
+                                className="p-1 rounded text-slate-400 hover:text-white hover:bg-slate-800"
+                                title="Collapse Note (keeps note saved)"
+                              >
+                                <X className="w-3.5 h-3.5" />
+                              </button>
+                            </div>
+                          </div>
 
-                        {/* Note Actions Footer */}
-                        <div className="flex items-center justify-between pt-2 border-t border-amber-200 mt-2 text-[10px]">
-                          <button
-                            type="button"
-                            onMouseDown={(e) => {
-                              e.preventDefault();
-                              e.stopPropagation();
-                            }}
-                            onClick={(e) => {
-                              e.preventDefault();
-                              e.stopPropagation();
-                              deleteAnnotation(ann.id);
-                              selectItem(null, null);
-                            }}
-                            className="flex items-center space-x-1 text-red-700 hover:text-red-900 font-medium transition-colors"
-                            title="Delete this note"
-                          >
-                            <Trash2 className="w-3 h-3" />
-                            <span>Delete Note</span>
-                          </button>
+                          {/* Color Swatches */}
+                          <div className="flex items-center justify-between">
+                            <div className="flex items-center space-x-1.5">
+                              {NOTE_COLOR_PRESETS.map((preset) => (
+                                <button
+                                  key={preset.hex}
+                                  type="button"
+                                  onClick={() => updateAnnotation(ann.id, { color: preset.hex })}
+                                  style={{ backgroundColor: preset.hex }}
+                                  className={`w-4 h-4 rounded-full border transition-transform hover:scale-110 ${
+                                    (ann.color || '#f59e0b') === preset.hex
+                                      ? 'border-white scale-110'
+                                      : 'border-slate-700 opacity-75 hover:opacity-100'
+                                  }`}
+                                  title={preset.label}
+                                />
+                              ))}
+                            </div>
+                            <button
+                              type="button"
+                              onClick={() => updateAnnotation(ann.id, { resolved: !ann.resolved })}
+                              className={`inline-flex items-center space-x-1 px-2 py-0.5 rounded-full text-[10px] font-medium border transition-colors ${
+                                ann.resolved
+                                  ? 'bg-emerald-500/20 text-emerald-300 border-emerald-500/40'
+                                  : 'bg-slate-800 text-slate-300 border-slate-700 hover:text-white'
+                              }`}
+                            >
+                              <Check className="w-2.5 h-2.5" />
+                              <span>{ann.resolved ? 'Resolved' : 'Resolve'}</span>
+                            </button>
+                          </div>
 
-                          <button
-                            type="button"
-                            onMouseDown={(e) => {
-                              e.preventDefault();
-                              e.stopPropagation();
-                            }}
-                            onClick={(e) => {
-                              e.preventDefault();
-                              e.stopPropagation();
-                              selectItem(null, null);
-                            }}
-                            className="px-2.5 py-1 rounded bg-amber-500 hover:bg-amber-600 text-amber-950 font-bold transition-colors"
-                          >
-                            Done
-                          </button>
+                          {/* Direct Note Textarea */}
+                          <textarea
+                            autoFocus
+                            value={ann.text || ''}
+                            onMouseDown={(e) => e.stopPropagation()}
+                            onChange={(e) => updateAnnotation(ann.id, { text: e.target.value })}
+                            placeholder="Type note or review comment…"
+                            rows={3}
+                            className="w-full bg-slate-950 border border-slate-700 rounded-lg p-2 text-xs text-slate-100 placeholder-slate-500 outline-none focus:border-sky-500 resize-y font-sans leading-relaxed"
+                          />
+
+                          {/* Note Actions Footer */}
+                          <div className="flex items-center justify-between pt-2 border-t border-slate-800 text-[11px]">
+                            <button
+                              type="button"
+                              onClick={() => {
+                                deleteAnnotation(ann.id);
+                                selectItem(null, null);
+                              }}
+                              className="flex items-center space-x-1 text-red-400 hover:text-red-300 font-medium transition-colors"
+                              title="Delete this note"
+                            >
+                              <Trash2 className="w-3 h-3" />
+                              <span>Delete</span>
+                            </button>
+
+                            <button
+                              type="button"
+                              onClick={() => selectItem(null, null)}
+                              className="px-3 py-1 rounded-lg bg-sky-600 hover:bg-sky-500 text-white font-semibold transition-colors"
+                            >
+                              Done
+                            </button>
+                          </div>
                         </div>
                       </div>
                     )}
@@ -2603,7 +2893,38 @@ export const PDFViewer: React.FC = () => {
             </div>
           )}
 
-          {/* 5. Floating Stamp Selection Popover (Presets + Custom Stamp Builder) */}
+          {/* 4b. Armed Stamp Ghost Preview Following Cursor */}
+          {activeTool === 'stamp' && armedStamp && stampCursorCoords && !floatingStampCoords && (() => {
+            const dims = calculateStampDimensions(armedStamp.label, true);
+            const w = dims.width * scale;
+            const h = dims.height * scale;
+            return (
+              <div
+                className="absolute pointer-events-none z-40 flex items-center justify-center rounded-[3px] opacity-65"
+                style={{
+                  left: stampCursorCoords.x * scale - w / 2,
+                  top: stampCursorCoords.y * scale - h / 2,
+                  width: w,
+                  height: h,
+                  transform: armedStamp.defaultRotation ? `rotate(${armedStamp.defaultRotation}deg)` : undefined,
+                  border: `2px dashed ${armedStamp.color}`,
+                  backgroundColor: armedStamp.defaultStyle === 'solid' ? armedStamp.color : 'rgba(255,255,255,0.75)',
+                }}
+              >
+                <span
+                  className="font-black tracking-widest uppercase text-center px-1 truncate"
+                  style={{
+                    color: armedStamp.defaultStyle === 'solid' ? '#ffffff' : armedStamp.color,
+                    fontSize: `${Math.max(9, Math.min(14 * scale, h * 0.32))}px`,
+                  }}
+                >
+                  {armedStamp.label}
+                </span>
+              </div>
+            );
+          })()}
+
+          {/* 5. Floating Stamp Selection Popover (Presets + Saved Custom Stamps) */}
           {floatingStampCoords && (
             <div
               onMouseDown={(e) => e.stopPropagation()}
@@ -2644,6 +2965,74 @@ export const PDFViewer: React.FC = () => {
                   <X className="w-3.5 h-3.5 stroke-[2.5]" />
                 </button>
               </div>
+
+              {customStamps.length > 0 && (
+                <div className="mb-2.5 pb-2 border-b border-slate-800 space-y-1.5">
+                  <span className="text-[10px] font-semibold text-sky-400 uppercase tracking-wider">
+                    Saved Custom Stamps
+                  </span>
+                  <div className="grid grid-cols-2 gap-1.5">
+                    {customStamps.map((tmpl) => (
+                      <div key={tmpl.id || tmpl.label} className="relative group">
+                        <button
+                          type="button"
+                          onMouseDown={(e) => {
+                            e.preventDefault();
+                            e.stopPropagation();
+                          }}
+                          onClick={() => {
+                            const dims = calculateStampDimensions(tmpl.label, true);
+                            addAnnotation({
+                              pageIndex: currentPage - 1,
+                              type: 'stamp',
+                              rect: {
+                                x: Math.round(floatingStampCoords.x),
+                                y: Math.round(floatingStampCoords.y),
+                                width: dims.width,
+                                height: dims.height,
+                              },
+                              color: tmpl.color,
+                              stampType: 'CUSTOM',
+                              stampLabel: tmpl.label,
+                              stampStyle: tmpl.defaultStyle,
+                              rotation: tmpl.defaultRotation,
+                              showTimestamp: true,
+                              opacity: 0.95,
+                            });
+                            setArmedStamp(tmpl);
+                            setFloatingStampCoords(null);
+                          }}
+                          className="w-full px-2 py-2 rounded-lg border border-slate-800 bg-slate-950/70 hover:bg-slate-800 hover:border-slate-600 flex items-center justify-center transition-all"
+                        >
+                          <span
+                            className="px-2 py-0.5 rounded text-[10px] font-black tracking-wider uppercase truncate max-w-full"
+                            style={{
+                              color: tmpl.defaultStyle === 'solid' ? '#ffffff' : tmpl.color,
+                              backgroundColor: tmpl.defaultStyle === 'solid' ? tmpl.color : 'transparent',
+                              border: `1.5px solid ${tmpl.color}`,
+                            }}
+                          >
+                            {tmpl.label}
+                          </span>
+                        </button>
+                        {tmpl.id && (
+                          <button
+                            type="button"
+                            onClick={(e) => {
+                              e.stopPropagation();
+                              setCustomStamps(deleteCustomStamp(tmpl.id!));
+                            }}
+                            className="opacity-0 group-hover:opacity-100 absolute -top-1.5 -right-1.5 w-4 h-4 rounded-full bg-red-600 text-white flex items-center justify-center shadow transition-opacity"
+                            title="Remove saved custom stamp"
+                          >
+                            <X className="w-2.5 h-2.5" />
+                          </button>
+                        )}
+                      </div>
+                    ))}
+                  </div>
+                </div>
+              )}
 
               <div className="grid grid-cols-2 gap-1.5 max-h-48 overflow-y-auto pr-0.5">
                 {STAMP_TEMPLATES.map((tmpl) => (
@@ -2744,6 +3133,14 @@ export const PDFViewer: React.FC = () => {
                           showTimestamp: true,
                           opacity: 0.95,
                         });
+                        setCustomStamps(
+                          saveCustomStamp({
+                            label,
+                            color: customStampColor,
+                            defaultStyle: 'classic',
+                            defaultRotation: customStampAngled ? -10 : 0,
+                          })
+                        );
                         setCustomStampLabel('');
                         setFloatingStampCoords(null);
                       }
@@ -2779,12 +3176,20 @@ export const PDFViewer: React.FC = () => {
                         showTimestamp: true,
                         opacity: 0.95,
                       });
+                      setCustomStamps(
+                        saveCustomStamp({
+                          label,
+                          color: customStampColor,
+                          defaultStyle: 'classic',
+                          defaultRotation: customStampAngled ? -10 : 0,
+                        })
+                      );
                       setCustomStampLabel('');
                       setFloatingStampCoords(null);
                     }}
                     className="px-2.5 py-1 rounded bg-emerald-600 hover:bg-emerald-500 disabled:opacity-40 text-white text-xs font-semibold transition-colors"
                   >
-                    Apply
+                    Save &amp; Apply
                   </button>
                 </div>
                 <div className="flex items-center space-x-1.5">

@@ -969,7 +969,7 @@ export class PDFEngineService {
               rotate: degrees(box.pdfAngle),
             });
             const markPt = helper.toPdfPoint(ann.rect.x + noteW * 0.38, ann.rect.y + noteH * 0.72);
-            page.drawText('!', {
+            page.drawText(ann.resolved ? 'v' : '!', {
               x: markPt.x,
               y: markPt.y,
               size: Math.max(10, noteH * 0.55),
@@ -977,6 +977,63 @@ export class PDFEngineService {
               color: rgb(0.12, 0.14, 0.18),
               rotate: degrees(helper.normAngle),
             });
+
+            // Optional readable callout card burned into the PDF next to the note pin
+            const cleanNoteText = (ann.text || '').trim();
+            if (ann.exportNoteCard !== false && cleanNoteText) {
+              const cardW = Math.min(200, Math.max(120, helper.vpWidth - (ann.rect.x + noteW + 18)));
+              const noteFontSize = 8.5;
+              const wrappedLines = this.layoutParagraphLines(
+                cleanNoteText,
+                fontHelvetica,
+                noteFontSize,
+                cardW - 14
+              ).slice(0, 6);
+              const lineStep = noteFontSize * 1.3;
+              const cardH = Math.max(30, 18 + wrappedLines.length * lineStep);
+              const cardX =
+                ann.rect.x + noteW + 6 + cardW <= helper.vpWidth - 8
+                  ? ann.rect.x + noteW + 6
+                  : Math.max(8, ann.rect.x - cardW - 6);
+              const cardY = Math.min(Math.max(8, ann.rect.y), Math.max(8, helper.vpHeight - cardH - 8));
+              const cardBox = helper.toPdfBoxOrigin(cardX, cardY, cardW, cardH);
+
+              page.drawRectangle({
+                x: cardBox.x,
+                y: cardBox.y,
+                width: cardW,
+                height: cardH,
+                color: rgb(0.99, 0.98, 0.94),
+                borderColor: noteColor,
+                borderWidth: 1,
+                opacity: 0.96,
+                borderOpacity: 0.95,
+                rotate: degrees(cardBox.pdfAngle),
+              });
+
+              const headerText = `${ann.author || 'Note'}${ann.resolved ? ' (Resolved)' : ''}`;
+              const hdrPt = helper.toPdfPoint(cardX + 6, cardY + 10);
+              page.drawText(headerText.slice(0, 32), {
+                x: hdrPt.x,
+                y: hdrPt.y,
+                size: 7,
+                font: fontHelveticaBold,
+                color: rgb(0.35, 0.35, 0.4),
+                rotate: degrees(helper.normAngle),
+              });
+
+              wrappedLines.forEach((lineText, idx) => {
+                const lPt = helper.toPdfPoint(cardX + 6, cardY + 21 + idx * lineStep);
+                page.drawText(lineText, {
+                  x: lPt.x,
+                  y: lPt.y,
+                  size: noteFontSize,
+                  font: fontHelvetica,
+                  color: rgb(0.12, 0.14, 0.18),
+                  rotate: degrees(helper.normAngle),
+                });
+              });
+            }
 
             // Embed native PDF /Text sticky note popup annotation preserving full comment contents
             const noteRect = helper.toPdfWidgetRect(ann.rect.x, ann.rect.y, noteW, noteH);

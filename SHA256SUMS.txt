@@ -1,1 +1,1 @@
-﻿66318cd5c278b163795ad7cf4d5a74592b0304bc1780b8a566fbcf7730abde7b  NovaPDFPro-Setup-x64.exe
+﻿544b4bd986771f1fd0ab9ad5400d8efba95291a9e7c9bc2bb466e4af0af8b96f  NovaPDFPro-Setup-x64.exe

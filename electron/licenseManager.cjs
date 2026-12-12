@@ -277,7 +277,7 @@ function postJson(urlStr, bodyObj) {
 }
 
 class LicenseManager {
-  constructor(baseStorageDir, appVersion = '1.32.0') {
+  constructor(baseStorageDir, appVersion = '1.33.0') {
     this.baseStorageDir = baseStorageDir;
     this.appVersion = appVersion;
     this.licensePath = path.join(baseStorageDir, 'license.dat');

@@ -10,6 +10,7 @@ import {
 } from '../types';
 import { pdfEngine, WatermarkOptions, HeaderFooterOptions, SecurityOptions } from '../services/pdfEngine';
 import { dbService } from '../services/db';
+import type { StampTemplate } from '../constants/stamps';
 
 export type AppNavTab =
   | 'dashboard'
@@ -129,6 +130,14 @@ interface EditorState {
   toggleProperties: () => void;
   setPropertiesOpen: (open: boolean) => void;
 
+  armedStamp: StampTemplate | null;
+  setArmedStamp: (stamp: StampTemplate | null) => void;
+
+  pendingFitMode: 'width' | 'page' | null;
+  requestFitMode: (mode: 'width' | 'page' | null) => void;
+
+  duplicateSelectedItem: () => void;
+
   pendingSignatureTarget: {
     fieldId?: string;
     pageIndex: number;
@@ -159,6 +168,48 @@ export const useEditorStore = create<EditorState>((set, get) => ({
   isPropertiesOpen: false,
   toggleProperties: () => set((state) => ({ isPropertiesOpen: !state.isPropertiesOpen })),
   setPropertiesOpen: (open: boolean) => set({ isPropertiesOpen: open }),
+
+  armedStamp: null,
+  setArmedStamp: (stamp) =>
+    set((state) => ({
+      armedStamp: stamp,
+      activeTool: stamp ? 'stamp' : state.activeTool,
+    })),
+
+  pendingFitMode: null,
+  requestFitMode: (mode) => set({ pendingFitMode: mode }),
+
+  duplicateSelectedItem: () => {
+    const state = get();
+    const { selectedItemId, selectedItemType } = state;
+    if (!selectedItemId || !selectedItemType) return;
+    if (selectedItemType === 'text') {
+      const item = state.textItems.find((t) => t.id === selectedItemId);
+      if (!item) return;
+      const { id: _id, ...rest } = item;
+      state.addTextItem({ ...rest, x: item.x + 18, y: item.y + 18 });
+    } else if (selectedItemType === 'image') {
+      const item = state.imageItems.find((i) => i.id === selectedItemId);
+      if (!item) return;
+      const { id: _id, ...rest } = item;
+      state.addImageItem({ ...rest, x: item.x + 18, y: item.y + 18 });
+    } else if (selectedItemType === 'annotation') {
+      const item = state.annotations.find((a) => a.id === selectedItemId);
+      if (!item) return;
+      const { id: _id, createdAt: _c, ...rest } = item;
+      state.addAnnotation({
+        ...rest,
+        rect: { ...item.rect, x: item.rect.x + 18, y: item.rect.y + 18 },
+        points: item.points ? item.points.map((p) => ({ x: p.x + 18, y: p.y + 18 })) : undefined,
+      });
+    } else if (selectedItemType === 'form') {
+      const item = state.formFields.find((f) => f.id === selectedItemId);
+      if (!item) return;
+      const { id: _id, ...rest } = item;
+      state.addFormField({ ...rest, x: item.x + 18, y: item.y + 18, name: `${item.name}_copy` });
+    }
+    set({ statusMessage: 'Duplicated selected item' });
+  },
 
   pendingSignatureTarget: null,
   setPendingSignatureTarget: (target) => set({ pendingSignatureTarget: target }),

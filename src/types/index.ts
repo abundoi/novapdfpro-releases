@@ -83,6 +83,8 @@ export interface AnnotationItem {
   author: string;
   createdAt: number;
   isPermanentRedaction?: boolean;
+  resolved?: boolean;
+  exportNoteCard?: boolean;
 }
 
 export interface TextItem {

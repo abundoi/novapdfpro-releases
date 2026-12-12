@@ -47,7 +47,7 @@ import {
 import { useEditorStore } from '../stores/editorStore';
 import { useLicenseStore, PRO_FEATURE_LABELS, type ProFeatureKey } from '../stores/licenseStore';
 import { EditorTool } from '../types';
-import { STAMP_TEMPLATES, StampTemplate, calculateStampDimensions } from '../constants/stamps';
+import { STAMP_TEMPLATES, StampTemplate, calculateStampDimensions, loadCustomStamps } from '../constants/stamps';
 import {
   loadSavedSignatures,
   SavedSignatureItem,
@@ -121,6 +121,8 @@ export const Toolbar: React.FC<ToolbarProps> = ({
     addImageItem,
     isPropertiesOpen,
     toggleProperties,
+    setArmedStamp,
+    requestFitMode,
   } = useEditorStore();
 
   const { hasEntitlement, openLicenseModal } = useLicenseStore();
@@ -148,6 +150,22 @@ export const Toolbar: React.FC<ToolbarProps> = ({
   const [justSaved, setJustSaved] = useState(false);
   const [showSaveModal, setShowSaveModal] = useState(false);
   const [isSavingNewFile, setIsSavingNewFile] = useState(false);
+  const [rememberSaveMode, setRememberSaveMode] = useState(false);
+  const [pageInputVal, setPageInputVal] = useState(String(currentPage));
+  const [savedCustomStamps, setSavedCustomStamps] = useState<StampTemplate[]>(() => loadCustomStamps());
+
+  useEffect(() => {
+    setPageInputVal(String(currentPage));
+  }, [currentPage]);
+
+  const commitPageJump = () => {
+    const parsed = parseInt(pageInputVal, 10);
+    if (Number.isFinite(parsed) && parsed >= 1 && parsed <= pageCount) {
+      setCurrentPage(parsed);
+    } else {
+      setPageInputVal(String(currentPage));
+    }
+  };
 
   const buildEditedFileName = (name: string) => {
     const clean = (name || 'Document.pdf').replace(/\.pdf$/i, '');
@@ -206,6 +224,15 @@ export const Toolbar: React.FC<ToolbarProps> = ({
 
   const handleSaveChanges = () => {
     if (!pdfBytes) return;
+    const savedPref = typeof localStorage !== 'undefined' ? localStorage.getItem('novapdfpro_default_save_mode') : null;
+    if (savedPref === 'new-file') {
+      void handleSaveAsNewFile();
+      return;
+    }
+    if (savedPref === 'session') {
+      void handleApplySessionOnly();
+      return;
+    }
     setShowSaveModal(true);
   };
 
@@ -220,7 +247,14 @@ export const Toolbar: React.FC<ToolbarProps> = ({
           lic.openLicenseModal(PRO_FEATURE_LABELS.text_edit);
           return;
         }
-        setShowSaveModal(true);
+        const savedPref = typeof localStorage !== 'undefined' ? localStorage.getItem('novapdfpro_default_save_mode') : null;
+        if (savedPref === 'new-file') {
+          void handleSaveAsNewFile();
+        } else if (savedPref === 'session') {
+          void handleApplySessionOnly();
+        } else {
+          setShowSaveModal(true);
+        }
       }
     };
     window.addEventListener('keydown', onKeyDown);
@@ -229,6 +263,7 @@ export const Toolbar: React.FC<ToolbarProps> = ({
 
   useEffect(() => {
     if (!showStampsDropdown) return;
+    setSavedCustomStamps(loadCustomStamps());
     const handleOutside = (e: MouseEvent) => {
       if (stampsMenuRef.current && !stampsMenuRef.current.contains(e.target as Node)) {
         setShowStampsDropdown(false);
@@ -325,19 +360,9 @@ export const Toolbar: React.FC<ToolbarProps> = ({
   };
 
   const handleAddStamp = (stamp: StampTemplate) => {
-    const dims = calculateStampDimensions(stamp.label, true);
-    addAnnotation({
-      pageIndex: currentPage - 1,
-      type: 'stamp',
-      rect: { x: 140, y: 160, width: dims.width, height: dims.height },
-      color: stamp.color,
-      stampType: stamp.type,
-      stampLabel: stamp.label,
-      stampStyle: stamp.defaultStyle,
-      rotation: stamp.defaultRotation,
-      showTimestamp: true,
-      opacity: 0.95,
-    });
+    // Arm the stamp on the cursor for 1-click placement anywhere on the page
+    setArmedStamp(stamp);
+    setStatusMessage(`Armed "${stamp.label}" stamp — click anywhere on the page to place (Esc to finish)`);
     setShowStampsDropdown(false);
   };
 
@@ -492,9 +517,24 @@ export const Toolbar: React.FC<ToolbarProps> = ({
               >
                 <ChevronLeft className="w-3.5 h-3.5" />
               </button>
-              <span className="font-mono text-slate-200">
-                {currentPage} / {pageCount}
-              </span>
+              <input
+                type="text"
+                inputMode="numeric"
+                value={pageInputVal}
+                onChange={(e) => setPageInputVal(e.target.value.replace(/[^0-9]/g, ''))}
+                onBlur={commitPageJump}
+                onKeyDown={(e) => {
+                  if (e.key === 'Enter') {
+                    e.preventDefault();
+                    commitPageJump();
+                    (e.target as HTMLInputElement).blur();
+                  }
+                }}
+                aria-label="Current page number"
+                title="Click to type a page number and press Enter"
+                className="w-8 text-center font-mono text-slate-100 bg-slate-900/90 border border-slate-700/80 rounded px-0.5 py-0.5 text-[11px] outline-none focus:border-sky-500"
+              />
+              <span className="font-mono text-slate-400 text-[11px]">/ {pageCount}</span>
               <button
                 onClick={() => setCurrentPage(currentPage + 1)}
                 disabled={currentPage >= pageCount}
@@ -523,6 +563,20 @@ export const Toolbar: React.FC<ToolbarProps> = ({
               title="Zoom In"
             >
               <ZoomIn className="w-3.5 h-3.5" />
+            </button>
+            <button
+              onClick={() => requestFitMode('width')}
+              className="px-1.5 py-0.5 rounded text-[10px] font-medium text-slate-300 hover:bg-slate-700 hover:text-white transition-colors"
+              title="Fit Page Width"
+            >
+              Width
+            </button>
+            <button
+              onClick={() => requestFitMode('page')}
+              className="px-1.5 py-0.5 rounded text-[10px] font-medium text-slate-300 hover:bg-slate-700 hover:text-white transition-colors"
+              title="Fit Whole Page"
+            >
+              Fit
             </button>
             <button
               onClick={() => setZoom(1.0)}
@@ -869,9 +923,35 @@ export const Toolbar: React.FC<ToolbarProps> = ({
                 </button>
 
                 {showStampsDropdown && (
-                  <div className="absolute top-full left-0 mt-1 w-56 bg-slate-900 border border-slate-700 rounded-xl shadow-2xl z-50 p-1.5 space-y-1">
+                  <div className="absolute top-full left-0 mt-1 w-60 max-h-80 overflow-y-auto bg-slate-900 border border-slate-700 rounded-xl shadow-2xl z-50 p-1.5 space-y-1">
+                    {savedCustomStamps.length > 0 && (
+                      <>
+                        <div className="px-2 py-1 text-[10px] font-semibold text-sky-400 uppercase tracking-wider border-b border-slate-800">
+                          Saved Custom Stamps
+                        </div>
+                        {savedCustomStamps.map((st) => (
+                          <button
+                            key={st.id || `custom_${st.label}`}
+                            onClick={() => handleAddStamp(st)}
+                            className="w-full text-left px-2 py-1.5 rounded-lg hover:bg-slate-800 flex items-center justify-between transition-colors"
+                          >
+                            <span
+                              className="px-2 py-0.5 rounded text-[10px] font-black tracking-wider uppercase truncate max-w-[140px]"
+                              style={{
+                                color: st.defaultStyle === 'solid' ? '#ffffff' : st.color,
+                                backgroundColor: st.defaultStyle === 'solid' ? st.color : 'transparent',
+                                border: `1.5px solid ${st.color}`,
+                              }}
+                            >
+                              {st.label}
+                            </span>
+                            <span className="text-[10px] text-emerald-400">Place</span>
+                          </button>
+                        ))}
+                      </>
+                    )}
                     <div className="px-2 py-1 text-[10px] font-semibold text-slate-400 uppercase tracking-wider border-b border-slate-800">
-                      Quick Insert Stamp
+                      Click to Arm &amp; Stamp
                     </div>
                     {STAMP_TEMPLATES.map((st) => (
                       <button
@@ -890,7 +970,7 @@ export const Toolbar: React.FC<ToolbarProps> = ({
                         >
                           {st.label}
                         </span>
-                        <span className="text-[10px] text-slate-500">Insert</span>
+                        <span className="text-[10px] text-slate-500">Place</span>
                       </button>
                     ))}
                   </div>
@@ -1719,11 +1799,26 @@ export const Toolbar: React.FC<ToolbarProps> = ({
               <span className="font-mono text-white">{buildEditedFileName(currentFileName)}</span>.
             </div>
 
+            <label className="flex items-center space-x-2 text-[11px] text-slate-400 cursor-pointer pt-0.5">
+              <input
+                type="checkbox"
+                checked={rememberSaveMode}
+                onChange={(e) => setRememberSaveMode(e.target.checked)}
+                className="accent-emerald-500 rounded"
+              />
+              <span>Remember my choice for 1-click Save (Ctrl+S)</span>
+            </label>
+
             <div className="flex flex-col space-y-2 pt-1">
               <button
                 type="button"
                 disabled={isSavingNewFile}
-                onClick={handleSaveAsNewFile}
+                onClick={() => {
+                  if (rememberSaveMode && typeof localStorage !== 'undefined') {
+                    localStorage.setItem('novapdfpro_default_save_mode', 'new-file');
+                  }
+                  void handleSaveAsNewFile();
+                }}
                 className="w-full py-2.5 px-4 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white font-semibold text-xs flex items-center justify-center space-x-2 shadow-lg shadow-emerald-900/30 transition-colors disabled:opacity-50"
               >
                 <Download className="w-4 h-4" />
@@ -1734,7 +1829,12 @@ export const Toolbar: React.FC<ToolbarProps> = ({
               <button
                 type="button"
                 disabled={isSavingNewFile}
-                onClick={handleApplySessionOnly}
+                onClick={() => {
+                  if (rememberSaveMode && typeof localStorage !== 'undefined') {
+                    localStorage.setItem('novapdfpro_default_save_mode', 'session');
+                  }
+                  void handleApplySessionOnly();
+                }}
                 className="w-full py-2 px-4 rounded-xl bg-slate-800 hover:bg-slate-700 text-slate-200 font-medium text-xs flex items-center justify-center space-x-2 border border-slate-700 transition-colors disabled:opacity-50"
               >
                 <Check className="w-3.5 h-3.5 text-emerald-400" />

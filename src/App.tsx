@@ -70,34 +70,88 @@ export const App: React.FC = () => {
     }
   }, [loadLicenseStatus, initUpdateState, loadPdfBytes, setActiveTab]);
 
-  // Global Keyboard Shortcuts (Undo / Redo)
+  // Global Keyboard Shortcuts (Undo / Redo / Power Tools / Paging / Duplicate)
   useEffect(() => {
     const handleKeyDown = (e: KeyboardEvent) => {
       const target = e.target as HTMLElement | null;
-      // Allow native undo/redo inside input or textarea
+      // Allow native typing inside input, textarea, or select
       if (
         target &&
         (target.tagName === 'INPUT' ||
           target.tagName === 'TEXTAREA' ||
+          target.tagName === 'SELECT' ||
           target.isContentEditable)
       ) {
         return;
       }
 
       const isCtrlOrCmd = e.ctrlKey || e.metaKey;
-      if (!isCtrlOrCmd) return;
-
       const key = e.key.toLowerCase();
-      if (key === 'z') {
-        e.preventDefault();
-        if (e.shiftKey) {
-          redo();
-        } else {
-          undo();
+
+      if (isCtrlOrCmd) {
+        if (key === 'z') {
+          e.preventDefault();
+          if (e.shiftKey) redo();
+          else undo();
+          return;
         }
-      } else if (key === 'y') {
+        if (key === 'y') {
+          e.preventDefault();
+          redo();
+          return;
+        }
+        if (key === 'd') {
+          const st = useEditorStore.getState();
+          if (st.activeTab === 'editor' && st.selectedItemId) {
+            e.preventDefault();
+            st.duplicateSelectedItem();
+          }
+          return;
+        }
+        return;
+      }
+
+      const st = useEditorStore.getState();
+      if (st.activeTab !== 'editor' || !st.pdfBytes) return;
+
+      if (e.key === 'Escape') {
+        st.setArmedStamp(null);
+        st.setActiveTool('select');
+        return;
+      }
+      if (e.key === 'PageDown' && st.currentPage < st.pageCount) {
         e.preventDefault();
-        redo();
+        st.setCurrentPage(st.currentPage + 1);
+        return;
+      }
+      if (e.key === 'PageUp' && st.currentPage > 1) {
+        e.preventDefault();
+        st.setCurrentPage(st.currentPage - 1);
+        return;
+      }
+
+      if (e.altKey) return;
+      const lic = useLicenseStore.getState();
+      if (key === 'v') {
+        st.setArmedStamp(null);
+        st.setActiveTool('select');
+      } else if (key === 'h') {
+        st.setArmedStamp(null);
+        st.setActiveTool('hand');
+      } else if (key === 't' && lic.hasEntitlement('text_add')) {
+        st.setArmedStamp(null);
+        st.setActiveTool('text-add');
+      } else if (key === 'e' && lic.hasEntitlement('text_edit')) {
+        st.setArmedStamp(null);
+        st.setActiveTool('text-edit');
+      } else if (key === 'n' && lic.hasEntitlement('text_edit')) {
+        st.setArmedStamp(null);
+        st.setActiveTool('note');
+      } else if (key === 's' && lic.hasEntitlement('stamps')) {
+        st.setActiveTool('stamp');
+      } else if (key === 'l' && lic.hasEntitlement('text_edit')) {
+        st.setArmedStamp(null);
+        st.setActiveTool('highlight');
       }
     };
 

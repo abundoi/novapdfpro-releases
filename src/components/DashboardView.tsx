@@ -15,6 +15,8 @@ import {
   Trash2,
   AlertTriangle,
   X,
+  Search,
+  Upload,
 } from 'lucide-react';
 
 export const DashboardView: React.FC = () => {
@@ -28,6 +30,32 @@ export const DashboardView: React.FC = () => {
     message: string;
   } | null>(null);
   const [missingIds, setMissingIds] = useState<Record<string, boolean>>({});
+  const [recentQuery, setRecentQuery] = useState('');
+  const [favoritesOnly, setFavoritesOnly] = useState(false);
+  const [isDragOver, setIsDragOver] = useState(false);
+
+  const filteredDocs = docs.filter((d) => {
+    if (favoritesOnly && !d.isFavorite) return false;
+    const q = recentQuery.trim().toLowerCase();
+    if (!q) return true;
+    return (
+      d.name.toLowerCase().includes(q) ||
+      (d.path || '').toLowerCase().includes(q)
+    );
+  });
+
+  const handleDropPdf = async (e: React.DragEvent) => {
+    e.preventDefault();
+    e.stopPropagation();
+    setIsDragOver(false);
+    const file = Array.from(e.dataTransfer.files || []).find(
+      (f) => f.type === 'application/pdf' || f.name.toLowerCase().endsWith('.pdf')
+    );
+    if (!file) return;
+    const diskPath = (file as any).path as string | undefined;
+    const buf = await file.arrayBuffer();
+    await loadPdfBytes(new Uint8Array(buf), file.name, diskPath);
+  };
 
   const refreshDocs = () => {
     setDocs(dbService.getDocuments());
@@ -143,7 +171,26 @@ export const DashboardView: React.FC = () => {
   };
 
   return (
-    <div className="flex-1 overflow-y-auto bg-slate-950 p-8 select-none text-slate-100">
+    <div
+      onDragOver={(e) => {
+        e.preventDefault();
+        if (!isDragOver) setIsDragOver(true);
+      }}
+      onDragLeave={(e) => {
+        if (e.currentTarget === e.target) setIsDragOver(false);
+      }}
+      onDrop={(e) => void handleDropPdf(e)}
+      className="flex-1 overflow-y-auto bg-slate-950 p-8 select-none text-slate-100 relative"
+    >
+      {isDragOver && (
+        <div className="fixed inset-0 z-50 bg-slate-950/85 backdrop-blur-sm flex items-center justify-center pointer-events-none">
+          <div className="rounded-2xl border-2 border-dashed border-sky-400/70 bg-slate-900/90 px-10 py-8 text-center shadow-2xl space-y-2">
+            <Upload className="w-10 h-10 text-sky-400 mx-auto" />
+            <p className="text-base font-bold text-white">Drop PDF to Open Instantly</p>
+            <p className="text-xs text-slate-400">100% local &amp; offline — your document never leaves this computer.</p>
+          </div>
+        </div>
+      )}
       <input
         type="file"
         ref={fileInputRef}
@@ -158,12 +205,9 @@ export const DashboardView: React.FC = () => {
           <div>
             <h1 className="text-2xl font-black text-white tracking-tight flex items-center space-x-2.5">
               <span>NovaPDFPro</span>
-              <span className="text-xs px-2 py-0.5 rounded-full bg-brand-500/20 text-brand-400 font-mono border border-brand-500/30">
-                v01.31 Windows Edition
-              </span>
             </h1>
             <p className="text-sm text-slate-400 mt-1">
-              Commercially viable, offline-first PDF manipulation, editing, OCR and digital signature suite.
+              Offline-first PDF editing, annotations, OCR, and cryptographic digital signatures. Drag &amp; drop any PDF to start.
             </p>
           </div>
 
@@ -251,23 +295,58 @@ export const DashboardView: React.FC = () => {
 
         {/* Recent Documents Table */}
         <div className="bg-slate-900 rounded-xl border border-slate-800 p-6 shadow-sm">
-          <div className="flex items-center justify-between mb-4">
+          <div className="flex flex-wrap items-center justify-between gap-3 mb-4">
             <div className="flex items-center space-x-2 text-sm font-semibold text-slate-200">
               <Clock className="w-4 h-4 text-brand-400" />
               <span>Recent Documents</span>
+              <span className="text-xs font-normal text-slate-500">({filteredDocs.length})</span>
             </div>
-            <div className="flex items-center space-x-3">
-              <span className="text-xs text-slate-500">{docs.length} tracked documents</span>
+            <div className="flex flex-wrap items-center gap-2">
               {docs.length > 0 && (
-                <button
-                  type="button"
-                  onClick={handleClearAllRecents}
-                  className="flex items-center space-x-1.5 px-2.5 py-1 rounded-lg bg-slate-800 hover:bg-red-950/60 hover:text-red-300 text-slate-300 border border-slate-700 hover:border-red-700/60 text-xs font-medium transition-colors"
-                  title="Clear all recent documents records"
-                >
-                  <Trash2 className="w-3.5 h-3.5" />
-                  <span>Clear All</span>
-                </button>
+                <>
+                  <div className="relative">
+                    <Search className="w-3.5 h-3.5 text-slate-500 absolute left-2.5 top-1/2 -translate-y-1/2 pointer-events-none" />
+                    <input
+                      type="text"
+                      value={recentQuery}
+                      onChange={(e) => setRecentQuery(e.target.value)}
+                      placeholder="Filter recents…"
+                      className="pl-8 pr-7 py-1 rounded-lg bg-slate-950 border border-slate-700/80 text-xs text-slate-200 placeholder:text-slate-500 outline-none focus:border-sky-500/60 w-44"
+                    />
+                    {recentQuery && (
+                      <button
+                        type="button"
+                        onClick={() => setRecentQuery('')}
+                        className="absolute right-1.5 top-1/2 -translate-y-1/2 text-slate-500 hover:text-slate-200"
+                        aria-label="Clear filter"
+                      >
+                        <X className="w-3 h-3" />
+                      </button>
+                    )}
+                  </div>
+                  <button
+                    type="button"
+                    onClick={() => setFavoritesOnly((prev) => !prev)}
+                    className={`flex items-center space-x-1 px-2.5 py-1 rounded-lg border text-xs font-medium transition-colors ${
+                      favoritesOnly
+                        ? 'bg-amber-500/20 text-amber-300 border-amber-500/40'
+                        : 'bg-slate-800 text-slate-300 border-slate-700 hover:text-white'
+                    }`}
+                    title="Show favorited documents only"
+                  >
+                    <Star className="w-3.5 h-3.5" />
+                    <span>Favorites</span>
+                  </button>
+                  <button
+                    type="button"
+                    onClick={handleClearAllRecents}
+                    className="flex items-center space-x-1.5 px-2.5 py-1 rounded-lg bg-slate-800 hover:bg-red-950/60 hover:text-red-300 text-slate-300 border border-slate-700 hover:border-red-700/60 text-xs font-medium transition-colors"
+                    title="Clear all recent documents records"
+                  >
+                    <Trash2 className="w-3.5 h-3.5" />
+                    <span>Clear All</span>
+                  </button>
+                </>
               )}
             </div>
           </div>
@@ -301,10 +380,14 @@ export const DashboardView: React.FC = () => {
             </div>
           )}
 
-          {docs.length === 0 ? (
+          {filteredDocs.length === 0 ? (
             <div className="text-center py-12 text-slate-500 text-xs">
               <FolderOpen className="w-10 h-10 mx-auto text-slate-600 mb-2" />
-              <span>No recent documents opened yet. Click &quot;Open Local Document&quot; above.</span>
+              <span>
+                {docs.length === 0
+                  ? 'No recent documents opened yet. Drag & drop a PDF or click "Open Local Document" above.'
+                  : 'No recent documents match your filter.'}
+              </span>
             </div>
           ) : (
             <div className="overflow-x-auto">
@@ -319,7 +402,7 @@ export const DashboardView: React.FC = () => {
                   </tr>
                 </thead>
                 <tbody className="divide-y divide-slate-800/60">
-                  {docs.map((doc) => {
+                  {filteredDocs.map((doc) => {
                     const isMissing = Boolean(missingIds[doc.id]);
                     return (
                       <tr

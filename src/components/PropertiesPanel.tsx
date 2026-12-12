@@ -1,11 +1,15 @@
 import React from 'react';
 import { useEditorStore } from '../stores/editorStore';
+import { NOTE_COLOR_PRESETS } from '../constants/stamps';
 import {
   Sliders,
   Type,
   Image as ImageIcon,
   CheckSquare,
   Trash2,
+  Copy,
+  Check,
+  MessageSquare,
   Bold,
   Italic,
   Underline,
@@ -39,6 +43,7 @@ export const PropertiesPanel: React.FC = () => {
     deleteAnnotation,
     updateFormField,
     deleteFormField,
+    duplicateSelectedItem,
     setPropertiesOpen,
   } = useEditorStore();
 
@@ -371,17 +376,96 @@ export const PropertiesPanel: React.FC = () => {
         {selectedItemType === 'annotation' && selectedAnnotation && (
           <div className="space-y-4">
             <div className="flex items-center justify-between border-b border-slate-800 pb-2">
-              <span className="font-semibold text-slate-100 capitalize">
-                {selectedAnnotation.type} Annotation
+              <span className="font-semibold text-slate-100 capitalize flex items-center space-x-1.5">
+                {selectedAnnotation.type === 'note' && <MessageSquare className="w-3.5 h-3.5 text-amber-400" />}
+                <span>{selectedAnnotation.type} Annotation</span>
               </span>
-              <button
-                onClick={() => deleteAnnotation(selectedAnnotation.id)}
-                className="p-1 text-red-400 hover:bg-red-950/40 rounded"
-                title="Delete Annotation"
-              >
-                <Trash2 className="w-3.5 h-3.5" />
-              </button>
+              <div className="flex items-center space-x-1">
+                <button
+                  onClick={duplicateSelectedItem}
+                  className="p-1 text-slate-400 hover:text-white hover:bg-slate-800 rounded"
+                  title="Duplicate (Ctrl+D)"
+                >
+                  <Copy className="w-3.5 h-3.5" />
+                </button>
+                <button
+                  onClick={() => deleteAnnotation(selectedAnnotation.id)}
+                  className="p-1 text-red-400 hover:bg-red-950/40 rounded"
+                  title="Delete Annotation"
+                >
+                  <Trash2 className="w-3.5 h-3.5" />
+                </button>
+              </div>
             </div>
+
+            {selectedAnnotation.type === 'note' && (
+              <>
+                <div className="space-y-1.5">
+                  <label className="text-[11px] text-slate-400 font-medium">Note Comment</label>
+                  <textarea
+                    value={selectedAnnotation.text || ''}
+                    onChange={(e) =>
+                      updateAnnotation(selectedAnnotation.id, { text: e.target.value })
+                    }
+                    rows={4}
+                    placeholder="Write your note or review comment..."
+                    className="w-full bg-slate-800 border border-slate-700 rounded-lg p-2 text-xs text-slate-100 outline-none focus:border-brand-500 resize-y leading-relaxed"
+                  />
+                </div>
+
+                <div className="space-y-1">
+                  <label className="text-[11px] text-slate-400 font-medium">Quick Colors</label>
+                  <div className="flex items-center gap-1.5">
+                    {NOTE_COLOR_PRESETS.map((preset) => (
+                      <button
+                        key={preset.hex}
+                        type="button"
+                        onClick={() => updateAnnotation(selectedAnnotation.id, { color: preset.hex })}
+                        style={{ backgroundColor: preset.hex }}
+                        className={`w-6 h-6 rounded-full border-2 transition-transform hover:scale-110 ${
+                          selectedAnnotation.color === preset.hex ? 'border-white scale-110' : 'border-transparent'
+                        }`}
+                        title={preset.label}
+                      />
+                    ))}
+                  </div>
+                </div>
+
+                <div className="space-y-1">
+                  <label className="text-[11px] text-slate-400 font-medium">Author</label>
+                  <input
+                    type="text"
+                    value={selectedAnnotation.author || ''}
+                    onChange={(e) => updateAnnotation(selectedAnnotation.id, { author: e.target.value })}
+                    placeholder="Reviewer name"
+                    className="w-full bg-slate-800 border border-slate-700 rounded p-1.5 text-slate-200 outline-none focus:border-brand-500"
+                  />
+                </div>
+
+                <label className="flex items-center space-x-2 text-slate-300 cursor-pointer">
+                  <input
+                    type="checkbox"
+                    checked={Boolean(selectedAnnotation.resolved)}
+                    onChange={(e) => updateAnnotation(selectedAnnotation.id, { resolved: e.target.checked })}
+                    className="accent-emerald-500"
+                  />
+                  <span className="flex items-center space-x-1">
+                    <Check className="w-3 h-3 text-emerald-400" />
+                    <span>Mark as Resolved</span>
+                  </span>
+                </label>
+
+                <label className="flex items-center space-x-2 text-slate-300 cursor-pointer">
+                  <input
+                    type="checkbox"
+                    checked={selectedAnnotation.exportNoteCard !== false}
+                    onChange={(e) => updateAnnotation(selectedAnnotation.id, { exportNoteCard: e.target.checked })}
+                    className="accent-brand-500"
+                  />
+                  <span>Render Note Callout Card on PDF Save</span>
+                </label>
+              </>
+            )}
 
             <div className="space-y-1">
               <label className="text-[11px] text-slate-400 font-medium">Color</label>
@@ -468,6 +552,17 @@ export const PropertiesPanel: React.FC = () => {
                       })
                     }
                     className="w-full accent-brand-500"
+                  />
+                </div>
+
+                <div className="space-y-1">
+                  <label className="text-[11px] text-slate-400 font-medium">Author / Subtext</label>
+                  <input
+                    type="text"
+                    value={selectedAnnotation.author || ''}
+                    onChange={(e) => updateAnnotation(selectedAnnotation.id, { author: e.target.value })}
+                    placeholder="VERIFIED"
+                    className="w-full bg-slate-800 border border-slate-700 rounded p-1.5 text-slate-200 outline-none focus:border-brand-500"
                   />
                 </div>
 
