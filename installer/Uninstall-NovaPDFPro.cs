@@ -13,8 +13,8 @@ using Microsoft.Win32;
 [assembly: AssemblyTitle("NovaPDFPro Uninstaller")]
 [assembly: AssemblyProduct("NovaPDFPro")]
 [assembly: AssemblyCompany("NovaPDFPro")]
-[assembly: AssemblyVersion("1.33.0.0")]
-[assembly: AssemblyFileVersion("1.33.0.0")]
+[assembly: AssemblyVersion("1.33.1.0")]
+[assembly: AssemblyFileVersion("1.33.1.0")]
 
 namespace NovaPDFProSetup
 {

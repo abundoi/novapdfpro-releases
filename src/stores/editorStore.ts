@@ -1,4 +1,5 @@
 import { create } from 'zustand';
+import { getCurrentSignerName } from '../utils/signerProfile';
 import * as pdfjsLib from 'pdfjs-dist';
 import {
   EditorTool,
@@ -609,7 +610,7 @@ export const useEditorStore = create<EditorState>((set, get) => ({
     const newAnn: AnnotationItem = {
       ...item,
       id: `ann_${Date.now()}_${Math.random().toString(36).substring(2, 6)}`,
-      author: item.author || 'NovaPDFPro User',
+      author: item.author || getCurrentSignerName(),
       createdAt: Date.now(),
     };
     set((state) => ({

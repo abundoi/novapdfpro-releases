@@ -39,7 +39,7 @@ const DEFAULT_PREFS: UpdatePreferences = {
 const CHECK_COOLDOWN_MS = 24 * 60 * 60 * 1000;
 
 export const useUpdateStore = create<UpdateState>((set, get) => ({
-  appVersion: '1.33.0',
+  appVersion: '1.33.1',
   platform: 'win32',
   arch: 'x64',
   prefs: DEFAULT_PREFS,

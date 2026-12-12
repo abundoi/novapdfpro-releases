@@ -750,17 +750,6 @@ export class PDFEngineService {
               color: rgb(0, 0, 0),
               rotate: degrees(box.pdfAngle),
             });
-            const labelSize = Math.min(9, ann.rect.height * 0.7);
-            const labelBaselineVy = ann.rect.y + Math.max(labelSize, ann.rect.height / 2 + labelSize * 0.35);
-            const labelPt = helper.toPdfPoint(ann.rect.x + 4, labelBaselineVy);
-            page.drawText('[REDACTED]', {
-              x: labelPt.x,
-              y: labelPt.y,
-              size: labelSize,
-              font: fontHelveticaBold,
-              color: rgb(1, 1, 1),
-              rotate: degrees(helper.normAngle),
-            });
             break;
           }
 

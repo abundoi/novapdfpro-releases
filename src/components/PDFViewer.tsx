@@ -544,7 +544,7 @@ export const PDFViewer: React.FC = () => {
 
     // 1. ADD NEW TEXT (Direct edit with immediate focus)
     if (activeTool === 'text-add') {
-      const newText = 'Type your paragraph here...';
+      const newText = 'Add your text here...';
       const roundX = Math.round(coords.x);
       const roundY = Math.round(coords.y);
       const pageMeta = useEditorStore.getState().pageMetas[pageIndex];
@@ -1701,10 +1701,15 @@ export const PDFViewer: React.FC = () => {
                           handleCommitText(text.id);
                         }
                       }}
+                      onFocus={(e) => {
+                        if (e.currentTarget.value === 'Add your text here...') {
+                          e.currentTarget.select();
+                        }
+                      }}
                       onBlur={() => handleCommitText(text.id)}
                       autoFocus
                       rows={1}
-                      placeholder="Type text or enter paragraph..."
+                      placeholder="Add your text here..."
                       className="w-full bg-white text-slate-900 border border-brand-500 rounded p-1.5 outline-none font-inherit resize-none focus:ring-2 focus:ring-brand-500/40"
                       style={{
                         fontSize: text.fontSize * scale,
@@ -2194,12 +2199,7 @@ export const PDFViewer: React.FC = () => {
                   );
                 })()}
 
-                {/* Redaction label */}
-                {ann.type === 'redaction' && (
-                  <span className="text-[10px] text-white font-mono font-bold px-1 select-none">
-                    [REDACTED]
-                  </span>
-                )}
+                {/* Redaction overlay renders as a clean solid black bar without text */}
 
                 {/* Stamp & Digital Certificate Annotation Rendering */}
                 {ann.type === 'stamp' && (

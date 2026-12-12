@@ -14,8 +14,8 @@ using Microsoft.Win32;
 [assembly: AssemblyDescription("Offline Enterprise-Grade PDF Editor Installer")]
 [assembly: AssemblyProduct("NovaPDFPro")]
 [assembly: AssemblyCompany("NovaPDFPro")]
-[assembly: AssemblyVersion("1.33.0.0")]
-[assembly: AssemblyFileVersion("1.33.0.0")]
+[assembly: AssemblyVersion("1.33.1.0")]
+[assembly: AssemblyFileVersion("1.33.1.0")]
 
 namespace NovaPDFProSetup
 {
@@ -182,7 +182,7 @@ namespace NovaPDFProSetup
                     if (key != null)
                     {
                         key.SetValue("DisplayName", "NovaPDFPro (Offline Desktop Edition)");
-                        key.SetValue("DisplayVersion", "1.33.0");
+                        key.SetValue("DisplayVersion", "1.33.1");
                         key.SetValue("Publisher", "NovaPDFPro");
                         key.SetValue("DisplayIcon", icoPath);
                         key.SetValue("InstallLocation", targetDir);

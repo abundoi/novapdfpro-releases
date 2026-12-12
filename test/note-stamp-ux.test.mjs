@@ -46,3 +46,35 @@ test('Note & Stamp Presets: color presets and stamp dimension calculator are val
   assert.ok(dims.width >= 128 && dims.width <= 280);
   assert.equal(dims.height, 50);
 });
+
+
+test('getCurrentSignerName reads dynamic signer full name from localStorage', async () => {
+  const { getCurrentSignerName, CERT_DEFAULTS_KEY, DEFAULT_SIGNER_NAME } = await import('../src/utils/signerProfile.ts');
+
+  const store = new Map();
+  globalThis.localStorage = {
+    getItem: (k) => (store.has(k) ? store.get(k) : null),
+    setItem: (k, v) => store.set(k, String(v)),
+    removeItem: (k) => store.delete(k),
+  };
+
+  assert.equal(getCurrentSignerName(), DEFAULT_SIGNER_NAME);
+
+  store.set(CERT_DEFAULTS_KEY, JSON.stringify({ signerName: '  Alvin Tan  ', signerRole: 'Director' }));
+  assert.equal(getCurrentSignerName(), 'Alvin Tan');
+
+  store.set(CERT_DEFAULTS_KEY, JSON.stringify({ signerName: '   ' }));
+  assert.equal(getCurrentSignerName(), DEFAULT_SIGNER_NAME);
+});
+
+test('redaction has no [REDACTED] wording and add-text uses auto-selected prompt', async () => {
+  const fs = await import('node:fs');
+  const path = await import('node:path');
+  const viewerSrc = fs.readFileSync(path.resolve('src/components/PDFViewer.tsx'), 'utf8');
+  const engineSrc = fs.readFileSync(path.resolve('src/services/pdfEngine.ts'), 'utf8');
+
+  assert.equal(viewerSrc.includes('[REDACTED]'), false);
+  assert.equal(engineSrc.includes('[REDACTED]'), false);
+  assert.equal(viewerSrc.includes("const newText = 'Add your text here...';"), true);
+  assert.equal(viewerSrc.includes("e.currentTarget.select()"), true);
+});

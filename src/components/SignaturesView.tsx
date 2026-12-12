@@ -126,6 +126,24 @@ export const SignaturesView: React.FC = () => {
   const [documentSha256, setDocumentSha256] = useState<string>('');
   const [lastSealDigest, setLastSealDigest] = useState<string | null>(null);
 
+  // Persist signer profile changes immediately so Stamps & Annotations reflect the current Signer Full Name
+  React.useEffect(() => {
+    try {
+      const trimmedName = signerName.trim();
+      localStorage.setItem(
+        CERT_DEFAULTS_KEY,
+        JSON.stringify({
+          includeAuditSeal,
+          signerName: trimmedName || 'Authorized Signer',
+          signerRole: signerRole.trim() || 'AUTHORIZED SIGNER',
+          signingReason: signingReason.trim() || SIGNING_REASONS[0],
+        })
+      );
+    } catch {
+      // Ignore storage write failures
+    }
+  }, [includeAuditSeal, signerName, signerRole, signingReason]);
+
   const handleApplyCertificateSettings = async () => {
     const cleanName = signerName.trim() || 'Authorized Signer';
     const cleanRole = signerRole.trim() || 'AUTHORIZED SIGNER';
